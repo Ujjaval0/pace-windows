@@ -3,7 +3,7 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = [('public', 'public'), ('sherpa-onnx-streaming-zipformer-en-2023-06-26', 'sherpa-onnx-streaming-zipformer-en-2023-06-26'), ('assets', 'assets')]
 binaries = []
-hiddenimports = ['_cffi_backend', 'websockets', 'segno', 'app.server', 'app.wireless', 'app.network', 'app.keepawake', 'app.paths']
+hiddenimports = ['_cffi_backend', 'websockets', 'segno', 'app.server', 'app.scripts_store', 'app.models', 'app.wireless', 'app.network', 'app.keepawake', 'app.paths']
 tmp_ret = collect_all('webview')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('sherpa_onnx')
