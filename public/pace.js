@@ -4220,8 +4220,19 @@ function setupReader() {
   })
   document.documentElement.onpointerleave = () => { if (stageCursor) stageCursor.hidden = true }
 
-  if ($('popoutRemote')) {
-    $('popoutRemote').onclick = () => window.open('/#remote', 'paceRemote', 'popup,width=720,height=780')
+  if ($('expandEditor')) {
+    const applyEditorExpanded = expanded => {
+      const on = !!expanded
+      $('editor')?.classList.toggle('expanded', on)
+      $('expandEditor').setAttribute('aria-pressed', String(on))
+      $('expandEditor').title = on ? 'Compact editor' : 'Expand editor'
+      $('expandEditor').setAttribute('aria-label', on ? 'Compact editor' : 'Expand editor')
+      safeSetStorage('paceEditorExpanded', String(on))
+    }
+    applyEditorExpanded(safeGetStorage('paceEditorExpanded') === 'true')
+    $('expandEditor').onclick = () => {
+      applyEditorExpanded(!$('editor')?.classList.contains('expanded'))
+    }
   }
 
   if (channel) {

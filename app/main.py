@@ -230,6 +230,9 @@ class PaceApi:
                 }
             self._state["on_top"] = enabled
         _apply_on_top(self._get_reader_win(), enabled)
+        remote_win = self._get_remote_win()
+        if remote_win is not None:
+            _apply_on_top(remote_win, enabled)
         return {"ok": True, "onTop": enabled}
 
     def set_opacity(self, opacity: float) -> dict[str, Any]:
@@ -724,6 +727,11 @@ def _run_app(port: int) -> int:
             def _on_remote_loaded() -> None:
                 _attach_webview2_handlers(remote_win, allow_mic=False)
                 _apply_dwm_theme(remote_win, "#f6f4ef", False, "#18181b")
+                with state_lock:
+                    keep_on_top = bool(state.get("on_top", False))
+                if keep_on_top:
+                    _apply_on_top(remote_win, True)
+                _bring_to_front(remote_win)
 
             def _on_remote_closed() -> None:
                 with state_lock:

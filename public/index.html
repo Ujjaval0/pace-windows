@@ -555,7 +555,11 @@ dialog.side-panel{
   width:min(448px,95vw);height:100dvh;max-height:100dvh;
   background:var(--surface);border:0;border-left:1px solid var(--border-strong);
   border-radius:0;box-shadow:var(--panel-shadow);
-  display:flex;flex-direction:column;gap:12px;padding:18px 20px;overflow:hidden
+  display:flex;flex-direction:column;gap:12px;padding:18px 20px;overflow:hidden;
+  transition:width .16s ease
+}
+dialog.side-panel.expanded{
+  width:min(860px,96vw)
 }
 dialog.side-panel:not([open]){display:none}
 dialog.side-panel::backdrop{background:var(--backdrop);backdrop-filter:blur(2px)}
@@ -894,7 +898,7 @@ kbd{
     </div>
   </div>
   <div class="row" style="gap:6px">
-    <button id="popoutRemote" class="icon small" type="button" title="Pop out remote window" aria-label="Pop out remote window"><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14M5 8v11a1 1 0 0 0 1 1h11"/></svg></button>
+    <button id="expandEditor" class="icon small" type="button" aria-pressed="false" title="Expand editor" aria-label="Expand editor"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
     <button id="clear" class="small" type="button">Clear</button>
   </div>
 </div>
