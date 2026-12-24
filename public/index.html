@@ -244,9 +244,26 @@ footer .seg button[aria-pressed=true]:hover, .seg button[aria-pressed=true]:hove
 }
 
 
-/* Optional side-by-side Camera preview */
-#workspace{flex:1;min-height:0;display:flex;align-items:stretch;gap:0;overflow:hidden}
+/* Optional camera preview layouts (side / top strip / draggable PiP) */
+#workspace{position:relative;flex:1;min-height:0;display:flex;align-items:stretch;gap:0;overflow:hidden}
 #workspace.cam-on{gap:18px;padding:12px 0}
+#workspace.cam-on[data-cam-layout="top"]{flex-direction:column;gap:10px;padding:10px 0 0}
+#workspace.cam-on[data-cam-layout="top"] #camPane{
+  order:-1;width:min(380px,92%);height:clamp(112px,18vh,164px);
+  align-self:center;padding:0;flex-shrink:0
+}
+#workspace.cam-on[data-cam-layout="top"] .cam-frame{max-height:100%}
+#workspace.cam-on[data-cam-layout="pip"]{gap:0;padding:0}
+#workspace.cam-on[data-cam-layout="pip"] #camPane{
+  position:absolute;top:10px;left:50%;z-index:15;
+  width:clamp(210px,22vw,280px);height:auto;aspect-ratio:16/10;
+  padding:0;touch-action:none
+}
+#workspace.cam-on[data-cam-layout="pip"] .cam-frame{
+  height:100%;max-height:none;cursor:grab;
+  box-shadow:var(--shadow)
+}
+#workspace.cam-on[data-cam-layout="pip"] .cam-frame.dragging{cursor:grabbing}
 #camPane{
   width:clamp(260px,28vw,380px);flex-shrink:0;
   display:flex;align-items:center;justify-content:center;padding:4px 0
@@ -260,26 +277,114 @@ footer .seg button[aria-pressed=true]:hover, .seg button[aria-pressed=true]:hove
 #camVideo{width:100%;height:100%;object-fit:cover;display:block;background:#0d0e11}
 #camVideo.selfie{transform:scaleX(-1)}
 .cam-controls{
-  position:absolute;top:10px;right:10px;left:10px;
-  display:flex;align-items:center;justify-content:flex-end;gap:6px;
-  opacity:0;transition:opacity .16s ease
+  position:absolute;top:8px;right:8px;left:8px;
+  display:flex;align-items:center;justify-content:flex-end;gap:5px;
+  opacity:0;transition:opacity .16s ease;z-index:2
 }
-.cam-frame:hover .cam-controls,.cam-frame:focus-within .cam-controls{opacity:1}
-.cam-controls button{
-  background:rgba(15,20,28,.72);color:#f4f4f5;border:1px solid rgba(255,255,255,.18);
-  backdrop-filter:blur(8px);min-height:30px;min-width:30px;padding:0 7px;border-radius:8px
+.cam-bottom-controls{
+  position:absolute;bottom:8px;right:8px;left:8px;
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  opacity:0;transition:opacity .16s ease;z-index:2
 }
-.cam-controls button:hover{background:rgba(15,20,28,.9)}
+.cam-frame:hover .cam-controls,
+.cam-frame:focus-within .cam-controls,
+.cam-frame:hover .cam-bottom-controls,
+.cam-frame:focus-within .cam-bottom-controls,
+.cam-frame.is-recording .cam-bottom-controls{opacity:1}
+@media(hover:none){
+  .cam-controls,.cam-bottom-controls{opacity:1}
+}
+.cam-controls button,.cam-bottom-controls button{
+  background:rgba(15,20,28,.74);color:#f4f4f5;border:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(8px);min-height:28px;min-width:28px;padding:0 7px;border-radius:8px;
+  font-size:11.5px;gap:4px
+}
+.cam-controls button:hover,.cam-bottom-controls button:hover{background:rgba(15,20,28,.92)}
 .cam-controls button[aria-pressed=true]{background:rgba(255,255,255,.92);color:#18181b;border-color:transparent}
+.cam-layout-seg{
+  display:inline-flex;align-items:center;gap:1px;padding:2px;
+  background:rgba(15,20,28,.72);border:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(8px);border-radius:8px
+}
+.cam-layout-seg button{
+  background:transparent;border:0;min-height:22px;min-width:auto;
+  padding:0 7px;border-radius:6px;font-size:11px;font-weight:500;color:rgba(244,244,245,.82);
+  backdrop-filter:none
+}
+.cam-layout-seg button:hover{background:rgba(255,255,255,.14);color:#fff}
+.cam-layout-seg button[aria-pressed=true]{background:rgba(255,255,255,.94);color:#18181b;font-weight:600}
+#camRecordBtn{font-weight:600;padding:0 9px;white-space:nowrap}
+#camRecordBtn .rec-dot{
+  width:7px;height:7px;border-radius:50%;background:#ef4444;flex-shrink:0;
+  transition:border-radius .12s ease
+}
+#camRecordBtn[aria-pressed=true]{
+  background:rgba(217,45,32,.92);color:#fff;border-color:rgba(255,255,255,.26)
+}
+#camRecordBtn[aria-pressed=true] .rec-dot{background:#fff;border-radius:2px}
+#recHud{
+  position:absolute;top:8px;left:8px;z-index:3;
+  display:inline-flex;align-items:center;gap:6px;
+  padding:4px 9px;border-radius:999px;
+  background:rgba(15,20,28,.8);color:#fff;border:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(8px);font:600 11px var(--mono);font-variant-numeric:tabular-nums;
+  pointer-events:none
+}
+#recHud::before{
+  content:"";width:7px;height:7px;border-radius:50%;background:#ef4444;
+  animation:pace-pulse 1.1s ease-in-out infinite
+}
+@keyframes pace-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .cam-controls select{
   margin-right:auto;max-width:65%;background:rgba(15,20,28,.78);color:#f4f4f5;
   border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(8px);
   font-size:11.5px;padding:4px 8px;border-radius:8px
 }
 @media(max-width:780px){
-  #workspace.cam-on{flex-direction:column;gap:10px}
-  #camPane{width:100%;height:180px;flex-shrink:0}
-  .cam-frame{max-height:180px}
+  #workspace.cam-on[data-cam-layout="side"]{flex-direction:column;gap:10px}
+  #workspace.cam-on[data-cam-layout="side"] #camPane{width:100%;height:180px;flex-shrink:0}
+  #workspace.cam-on[data-cam-layout="side"] .cam-frame{max-height:180px}
+}
+
+/* 3-2-1 Countdown Overlay */
+#countdownOverlay{
+  position:fixed;inset:0;z-index:920;
+  display:grid;place-items:center;
+  background:var(--backdrop);backdrop-filter:blur(4px)
+}
+.countdown-card{
+  min-width:220px;padding:26px 32px;border-radius:20px;
+  background:var(--surface);border:1px solid var(--border-strong);
+  box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;gap:10px;
+  text-align:center
+}
+#countdownNum{
+  font:700 84px/1 var(--wordmark);color:var(--accent);
+  font-variant-numeric:tabular-nums;letter-spacing:-.04em
+}
+.countdown-label{font-size:13px;font-weight:600;color:var(--muted);margin:0}
+
+/* Practice Take Review Dialog */
+#takeReview{width:min(680px,95vw);padding:18px 20px 20px}
+#takeVideo{
+  width:100%;max-height:44dvh;display:block;margin:12px 0;
+  border-radius:12px;background:#0d0e11;border:1px solid var(--border-strong)
+}
+.take-stats{
+  display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:10px 0 12px
+}
+.take-stat{
+  background:var(--bg);border:1px solid var(--border);border-radius:11px;
+  padding:9px 10px;display:flex;flex-direction:column;gap:2px;min-width:0
+}
+.take-stat strong{
+  margin:0;display:block;font:700 18px/1.15 var(--font);
+  color:var(--text);font-variant-numeric:tabular-nums;letter-spacing:-.02em
+}
+.take-stat span{font-size:11px;color:var(--muted);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#takeAudioNote{font-size:12px;color:var(--muted);margin:0 0 12px}
+@media(max-width:560px){
+  .take-stats{grid-template-columns:repeat(2,1fr)}
 }
 
 #meter{height:2px;background:var(--border);border-radius:99px;overflow:hidden}
@@ -375,7 +480,7 @@ main.focus ~ #note{top:14px}
 .settings-card select{flex:1;min-width:170px}
 .settings-card input[type=checkbox]{width:16px;height:16px;margin:2px 0 0;accent-color:var(--accent);flex-shrink:0}
 .muted-sm{font-size:12px;color:var(--muted);margin:0}
-#wpmVal{font-variant-numeric:tabular-nums;font-weight:600;color:var(--upcoming)}
+#wpmVal,#eyelineVal,#opacityVal{font-variant-numeric:tabular-nums;font-weight:600;color:var(--upcoming)}
 .offline-foot{font-size:11.5px;color:var(--muted);text-align:center;margin:12px 0 0;padding-top:10px;border-top:1px solid var(--border)}
 
 /* 2-Option Segmented Theme Toggle */
@@ -411,19 +516,13 @@ kbd{
 }
 
 /* Verified Voice Command Chips */
-.cmd-group{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-.cmd-group-label{font-size:11px;font-weight:600;color:var(--muted);min-width:62px}
+.cmd-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.cmd-group-label{font-size:11px;font-weight:600;color:var(--muted);min-width:36px}
 .cmd-chip{
-  font:500 11.5px var(--font);color:var(--text);
+  font:500 11px var(--font);color:var(--text);
   background:var(--surface-2);border:1px solid var(--border);
-  border-radius:999px;padding:3px 9px;line-height:1.3
+  border-radius:999px;padding:2.5px 8px;line-height:1.3
 }
-
-/* Column width segmented control */
-.seg{display:inline-flex;background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:2px;gap:2px}
-.seg button{min-height:26px;min-width:auto;padding:0 9px;font-size:12px;background:transparent;border-color:transparent;box-shadow:none;color:var(--muted);border-radius:6px}
-.seg button:hover{color:var(--text);background:var(--surface-2)}
-.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);box-shadow:var(--accent-shadow)}
 
 /* Voice edit review dialog */
 #review{width:min(780px,94vw)}
@@ -553,6 +652,7 @@ kbd{
 <div class="nav-group">
   <button id="edit"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg><span>Script</span></button>
   <button id="pair"><svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg><span>Wireless</span></button>
+  <button id="pinBtn" class="icon" type="button" aria-label="Always on top" aria-pressed="false" aria-keyshortcuts="T" title="Always on top (desktop app)"><svg viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>
   <button id="help" class="icon" aria-label="Settings and help" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
 </div>
 <span class="nav-sep" aria-hidden="true"></span>
@@ -560,15 +660,24 @@ kbd{
 <button id="start" class="primary"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg><span>Start<span class="wide"> mic</span></span></button>
 <button id="stop" hidden><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg><span>Stop mic</span></button>
 </header>
-<div id="workspace">
+<div id="workspace" data-cam-layout="side">
   <div id="stage"><div id="marker"></div><div id="copy-wrap"><div id="copy"></div></div></div>
   <aside id="camPane" hidden aria-label="Camera preview">
     <div class="cam-frame">
       <video id="camVideo" autoplay playsinline muted class="selfie"></video>
+      <div id="recHud" hidden role="status" aria-live="polite">00:00</div>
       <div class="cam-controls">
         <select id="camSelect" aria-label="Camera" hidden></select>
         <button id="camFlip" class="icon small" type="button" title="Mirror selfie view" aria-label="Mirror selfie view" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l-5 5 5 5V7zm8 0 5 5-5 5V7z"/></svg></button>
         <button id="camClose" class="icon small" type="button" title="Turn off camera (C)" aria-label="Turn off camera"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="cam-bottom-controls">
+        <div class="cam-layout-seg" role="group" aria-label="Camera preview layout">
+          <button type="button" data-cam-layout="side" aria-pressed="true" title="Side-by-side preview">Side</button>
+          <button type="button" data-cam-layout="top" aria-pressed="false" title="Top strip near webcam lens">Top</button>
+          <button type="button" data-cam-layout="pip" aria-pressed="false" title="Draggable floating PiP">PiP</button>
+        </div>
+        <button id="camRecordBtn" type="button" aria-pressed="false" title="Record local practice take" aria-label="Record local practice take"><span class="rec-dot" aria-hidden="true"></span><span>Rec</span></button>
       </div>
     </div>
   </aside>
@@ -592,6 +701,8 @@ kbd{
 <span class="nav-sep" aria-hidden="true"></span>
 <div class="nav-group">
   <button class="icon" id="reset" aria-label="Restart" title="Back to top"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg></button>
+  <button class="icon" id="mirror" aria-pressed="false" aria-label="Mirror horizontally" title="Mirror horizontally (H)" aria-keyshortcuts="H"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l-5 5 5 5V7zm8 0 5 5-5 5V7z"/></svg></button>
+  <button class="icon" id="vertical" aria-pressed="false" aria-label="Flip vertically" title="Flip vertically (V)" aria-keyshortcuts="V"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 8l5-5 5 5H7zm0 8 5 5 5-5H7z"/></svg></button>
   <button class="icon" id="camBtn" aria-pressed="false" title="Toggle camera preview (C)" aria-label="Toggle camera preview" aria-keyshortcuts="C"><svg viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></button>
   <button class="icon" id="focus" aria-label="Focus mode" title="Hide controls"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
 </div>
@@ -641,6 +752,19 @@ kbd{
   </div>
 </div>
 <div class="settings-card">
+  <h3>Display &amp; window</h3>
+  <label for="eyelineSlider">Eyeline height <span id="eyelineVal">35%</span></label>
+  <input id="eyelineSlider" type="range" min="15" max="60" step="1" value="35" aria-label="Eyeline height percentage">
+  <label for="opacitySlider">Overlay opacity <span id="opacityVal">100%</span></label>
+  <input id="opacitySlider" type="range" min="35" max="100" step="5" value="100" aria-label="Overlay opacity percentage">
+  <span class="muted-sm">Window transparency applies in the Pace desktop app.</span>
+  <label class="check">
+    <input type="checkbox" id="recCountdown" checked>
+    <span>3-2-1 recording countdown</span>
+    <span class="check-hint">Shows a brief countdown before local practice recording starts.</span>
+  </label>
+</div>
+<div class="settings-card">
   <h3>Audio &amp; pacing</h3>
   <label for="micSelect">Microphone
     <select id="micSelect" aria-label="Microphone"><option value="">System default</option></select>
@@ -669,7 +793,10 @@ kbd{
     <div class="kbd-row"><span>Speed ±10</span><span class="kbd-keys"><kbd>[</kbd><kbd>]</kbd></span></div>
     <div class="kbd-row"><span>Script</span><span class="kbd-keys"><kbd>S</kbd></span></div>
     <div class="kbd-row"><span>Use script</span><span class="kbd-keys"><kbd>Ctrl+Enter</kbd></span></div>
+    <div class="kbd-row"><span>Camera</span><span class="kbd-keys"><kbd>C</kbd></span></div>
+    <div class="kbd-row"><span>Mirror</span><span class="kbd-keys"><kbd>H</kbd></span></div>
     <div class="kbd-row"><span>Flip</span><span class="kbd-keys"><kbd>V</kbd></span></div>
+    <div class="kbd-row"><span>Always on top</span><span class="kbd-keys"><kbd>T</kbd></span></div>
     <div class="kbd-row"><span>Line</span><span class="kbd-keys"><kbd>↑</kbd><kbd>↓</kbd></span></div>
     <div class="kbd-row"><span>Exit focus</span><span class="kbd-keys"><kbd>Esc</kbd></span></div>
   </div>
@@ -677,6 +804,7 @@ kbd{
 <div id="voiceCmdsCard" class="settings-card">
   <h3>Voice commands · Say “Prompter” +</h3>
   <div class="cmd-group">
+    <span class="cmd-group-label">Move</span>
     <span class="cmd-chip">up</span>
     <span class="cmd-chip">down</span>
     <span class="cmd-chip">top</span>
@@ -685,6 +813,13 @@ kbd{
     <span class="cmd-chip">next paragraph</span>
     <span class="cmd-chip">previous paragraph</span>
     <span class="cmd-chip">undo</span>
+  </div>
+  <div class="cmd-group">
+    <span class="cmd-group-label">Edit</span>
+    <span class="cmd-chip">remove this part</span>
+    <span class="cmd-chip">replace this sentence with…</span>
+    <span class="cmd-chip">confirm</span>
+    <span class="cmd-chip">cancel</span>
   </div>
 </div>
 <p class="offline-foot">100% offline · Audio never saved</p>
@@ -718,6 +853,37 @@ kbd{
     <div class="row">
       <button id="calResetAliases" type="button" class="small danger">Reset aliases</button>
       <button id="calRestart" type="button" class="small">Run again</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="countdownOverlay" hidden role="dialog" aria-modal="true" aria-label="Recording countdown">
+  <div class="countdown-card">
+    <span class="countdown-label">Recording starts in</span>
+    <div id="countdownNum" aria-live="assertive">3</div>
+    <button id="countdownCancel" type="button" class="small">Cancel (Esc)</button>
+  </div>
+</div>
+
+<dialog id="takeReview" aria-labelledby="takeReviewTitle">
+  <div class="row">
+    <h2 id="takeReviewTitle">Practice take review</h2>
+    <span class="muted-sm">Saved locally · Never uploaded</span>
+  </div>
+  <video id="takeVideo" controls playsinline></video>
+  <div class="take-stats" role="group" aria-label="Speaking summary">
+    <div class="take-stat"><strong id="takeDuration">00:00</strong><span>Duration</span></div>
+    <div class="take-stat"><strong id="takeWords">0</strong><span>Words heard</span></div>
+    <div class="take-stat"><strong id="takeWpm">0</strong><span>Actual WPM</span></div>
+    <div class="take-stat"><strong id="takePauses">0</strong><span>Pauses ≥1.5s</span></div>
+    <div class="take-stat"><strong id="takeFillers">0</strong><span>Fillers</span></div>
+  </div>
+  <p id="takeAudioNote"></p>
+  <div class="row">
+    <button id="takeDiscard" type="button" class="danger">Discard</button>
+    <div class="row" style="gap:8px">
+      <button id="takeAgain" type="button">Record again</button>
+      <button id="takeDownload" type="button" class="primary">Download (.webm)</button>
     </div>
   </div>
 </dialog>

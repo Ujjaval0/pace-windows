@@ -60,12 +60,100 @@ let isMirrored = false
 let isVertical = false
 let camStream = null
 let camSelfie = safeGetStorage('paceCamSelfie') !== 'false'
+let camLayout = ['side', 'top', 'pip'].includes(safeGetStorage('paceCamLayout')) ? safeGetStorage('paceCamLayout') : 'side'
+let isOnTop = safeGetStorage('paceOnTop') === 'true'
+let overlayOpacity = readClampedInt('paceOpacity', 35, 100, 100)
+let eyelinePct = readClampedInt('paceEyeline', 15, 60, 35)
+let recCountdownEnabled = safeGetStorage('paceRecCountdown') !== 'false'
 let wpm = Math.max(80, Math.min(260, Number(safeGetStorage('paceWpm')) || 150))
 let autoRaf = null
 let autoLastTs = 0
 let autoScrollPos = 0
 let autoPausedByVoice = false
 let inAutoTick = false
+
+function clampInt(val, min, max, fallback) {
+  if (!Number.isFinite(val)) return fallback
+  return Math.max(min, Math.min(max, Math.round(val)))
+}
+
+function readClampedInt(key, min, max, fallback) {
+  const raw = safeGetStorage(key)
+  if (raw === null || String(raw).trim() === '') return fallback
+  return clampInt(Number(raw), min, max, fallback)
+}
+
+function hasDesktopWindowApi() {
+  return typeof window.pywebview?.api?.set_on_top === 'function'
+}
+
+function updatePinTooltip() {
+  const btn = $('pinBtn')
+  if (!btn) return
+  btn.title = hasDesktopWindowApi() ? 'Always on top (T)' : 'Always on top (desktop app)'
+}
+
+function applyOnTop(next, silent = false) {
+  isOnTop = !!next
+  safeSetStorage('paceOnTop', String(isOnTop))
+  if ($('pinBtn')) $('pinBtn').setAttribute('aria-pressed', String(isOnTop))
+  updatePinTooltip()
+  if (hasDesktopWindowApi()) {
+    try {
+      const res = window.pywebview?.api?.set_on_top?.(isOnTop)
+      if (res && typeof res.catch === 'function') res.catch(() => {})
+    } catch {}
+    if (!silent) note(isOnTop ? 'Always on top · On' : 'Always on top · Off')
+  } else if (!silent) {
+    note('Always on top (desktop app)')
+  }
+}
+
+function applyOpacity(pct, persist = true) {
+  overlayOpacity = clampInt(Number(pct), 35, 100, 100)
+  if (persist) safeSetStorage('paceOpacity', overlayOpacity)
+  if ($('opacitySlider')) $('opacitySlider').value = String(overlayOpacity)
+  if ($('opacityVal')) $('opacityVal').textContent = overlayOpacity + '%'
+  try {
+    const res = window.pywebview?.api?.set_opacity?.(overlayOpacity / 100)
+    if (res && typeof res.catch === 'function') res.catch(() => {})
+  } catch {}
+}
+
+async function syncDesktopWindowState() {
+  updatePinTooltip()
+  const hasSavedTop = safeGetStorage('paceOnTop') !== null
+  const hasSavedOpacity = safeGetStorage('paceOpacity') !== null
+  if (hasSavedTop && hasDesktopWindowApi()) {
+    applyOnTop(isOnTop, true)
+  }
+  if (hasSavedOpacity && typeof window.pywebview?.api?.set_opacity === 'function') {
+    applyOpacity(overlayOpacity, false)
+  }
+  if ((!hasSavedTop || !hasSavedOpacity) && typeof window.pywebview?.api?.get_window_state === 'function') {
+    try {
+      const st = await window.pywebview.api.get_window_state()
+      if (!hasSavedTop && typeof st?.onTop === 'boolean') {
+        isOnTop = st.onTop
+        if ($('pinBtn')) $('pinBtn').setAttribute('aria-pressed', String(isOnTop))
+      }
+      if (!hasSavedOpacity && Number.isFinite(st?.opacity)) {
+        overlayOpacity = clampInt(st.opacity * 100, 35, 100, 100)
+        if ($('opacitySlider')) $('opacitySlider').value = String(overlayOpacity)
+        if ($('opacityVal')) $('opacityVal').textContent = overlayOpacity + '%'
+      }
+    } catch {}
+  }
+}
+
+function applyEyeline(pct) {
+  eyelinePct = clampInt(Number(pct), 15, 60, 35)
+  safeSetStorage('paceEyeline', eyelinePct)
+  document.documentElement.style.setProperty('--eyeline', eyelinePct + '%')
+  if ($('eyelineSlider')) $('eyelineSlider').value = String(eyelinePct)
+  if ($('eyelineVal')) $('eyelineVal').textContent = eyelinePct + '%'
+  if (nodes.length) requestAnimationFrame(layout)
+}
 
 function makeArrowCursor(fill, stroke) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 28 28"><path d="M4 2l19 11.8-8.2 1.7-3.9 8.1L4 2z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/></svg>`
@@ -233,7 +321,521 @@ function setWpm(next) {
 
 
 
-/* ---------- Optional Side Camera Preview ---------- */
+/* ---------- Optional Camera Preview, Layouts & Local Practice Recording ---------- */
+
+const FILLER_RE = /\b(?:um|uh|er|ah|like)\b/gi
+
+let countdownTimer = null
+let recSessionId = 0
+let recStarting = false
+let recActive = false
+let recRecorder = null
+let recSession = null
+let recClockTimer = null
+let takeBlob = null
+let takeBlobUrl = ''
+let takeStats = null
+
+function readSavedPipPos() {
+  try {
+    const raw = safeGetStorage('paceCamPipPos')
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y)) {
+      return { x: parsed.x, y: parsed.y }
+    }
+  } catch {}
+  return null
+}
+
+function clampPipPosition(x, y) {
+  const ws = $('workspace')
+  const pane = $('camPane')
+  if (!ws || !pane) return { x: 0, y: 0 }
+  const maxX = Math.max(0, ws.clientWidth - pane.offsetWidth)
+  const maxY = Math.max(0, ws.clientHeight - pane.offsetHeight)
+  return {
+    x: Math.max(0, Math.min(maxX, Math.round(x))),
+    y: Math.max(0, Math.min(maxY, Math.round(y))),
+  }
+}
+
+function positionPipPane(savedPos = null) {
+  const ws = $('workspace')
+  const pane = $('camPane')
+  if (!ws || !pane || camLayout !== 'pip' || pane.hidden) return
+  const posObj = savedPos || readSavedPipPos()
+  const baseX = posObj ? posObj.x : Math.max(0, (ws.clientWidth - pane.offsetWidth) / 2)
+  const baseY = posObj ? posObj.y : 10
+  const clamped = clampPipPosition(baseX, baseY)
+  pane.style.left = clamped.x + 'px'
+  pane.style.top = clamped.y + 'px'
+}
+
+function applyCamLayout(mode, silent = false) {
+  camLayout = ['side', 'top', 'pip'].includes(mode) ? mode : 'side'
+  safeSetStorage('paceCamLayout', camLayout)
+  const ws = $('workspace')
+  const pane = $('camPane')
+  if (ws) ws.dataset.camLayout = camLayout
+  for (const btn of document.querySelectorAll('[data-cam-layout]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.camLayout === camLayout))
+  }
+  if (pane) {
+    if (camLayout === 'pip') {
+      requestAnimationFrame(() => positionPipPane())
+    } else {
+      pane.style.left = ''
+      pane.style.top = ''
+    }
+  }
+  if (nodes.length) requestAnimationFrame(layout)
+  if (!silent) {
+    const labels = { side: 'Camera · Side', top: 'Camera · Top strip', pip: 'Camera · Floating PiP' }
+    note(labels[camLayout])
+  }
+}
+
+function initPipDrag() {
+  const pane = $('camPane')
+  const frame = pane?.querySelector('.cam-frame')
+  if (!pane || !frame) return
+  let drag = null
+
+  frame.addEventListener('pointerdown', e => {
+    if (camLayout !== 'pip' || e.button !== 0) return
+    if (e.target?.closest?.('button, select, option, input, a')) return
+    const ws = $('workspace')
+    if (!ws) return
+    const wsRect = ws.getBoundingClientRect()
+    const paneRect = pane.getBoundingClientRect()
+    drag = {
+      pointerId: e.pointerId,
+      offsetX: e.clientX - paneRect.left,
+      offsetY: e.clientY - paneRect.top,
+      wsLeft: wsRect.left,
+      wsTop: wsRect.top,
+    }
+    frame.classList.add('dragging')
+    try { frame.setPointerCapture(e.pointerId) } catch {}
+    e.preventDefault()
+  })
+
+  frame.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.pointerId) return
+    const nextX = e.clientX - drag.wsLeft - drag.offsetX
+    const nextY = e.clientY - drag.wsTop - drag.offsetY
+    const clamped = clampPipPosition(nextX, nextY)
+    pane.style.left = clamped.x + 'px'
+    pane.style.top = clamped.y + 'px'
+  })
+
+  const endDrag = e => {
+    if (!drag || e.pointerId !== drag.pointerId) return
+    frame.classList.remove('dragging')
+    try { frame.releasePointerCapture(e.pointerId) } catch {}
+    const x = parseFloat(pane.style.left) || 0
+    const y = parseFloat(pane.style.top) || 0
+    const clamped = clampPipPosition(x, y)
+    pane.style.left = clamped.x + 'px'
+    pane.style.top = clamped.y + 'px'
+    safeSetStorage('paceCamPipPos', JSON.stringify(clamped))
+    drag = null
+  }
+  frame.addEventListener('pointerup', endDrag)
+  frame.addEventListener('pointercancel', endDrag)
+}
+
+function formatTakeDuration(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000))
+  const m = Math.floor(totalSec / 60)
+  const s = totalSec % 60
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0')
+}
+
+function countTakeWords(text) {
+  const m = String(text || '').trim().match(/\S+/g)
+  return m ? m.length : 0
+}
+
+function countTakeFillers(text) {
+  const m = String(text || '').match(FILLER_RE)
+  return m ? m.length : 0
+}
+
+function newTakeStats(startedAt = Date.now()) {
+  return {
+    startedAt,
+    endedAt: 0,
+    finalWords: 0,
+    partialWords: 0,
+    finalFillers: 0,
+    partialFillers: 0,
+    pauses: 0,
+    lastSpeechTs: 0,
+    lastSpeechText: '',
+    hadVoice: false,
+    hasAudio: false,
+  }
+}
+
+function computeTakeSummary(stats, now = Date.now()) {
+  if (!stats) return { durationMs: 0, words: 0, wpm: 0, pauses: 0, fillers: 0, hadVoice: false }
+  const end = stats.endedAt || now
+  const durationMs = Math.max(0, end - stats.startedAt)
+  const durationSec = durationMs / 1000
+  const totalWords = stats.finalWords + stats.partialWords
+  const totalFillers = stats.finalFillers + stats.partialFillers
+  const actualWpm = durationSec > 0.25 && totalWords > 0 ? Math.round((totalWords / durationSec) * 60) : 0
+  return { durationMs, words: totalWords, wpm: actualWpm, pauses: stats.pauses, fillers: totalFillers, hadVoice: stats.hadVoice }
+}
+
+function recordTakeTranscript(text, isFinal, now = Date.now()) {
+  if (!recActive || !takeStats) return
+  const clean = String(text || '').trim()
+  if (clean) {
+    takeStats.hadVoice = true
+    if (clean !== takeStats.lastSpeechText) {
+      if (takeStats.lastSpeechTs > 0 && now - takeStats.lastSpeechTs >= 1500) {
+        takeStats.pauses++
+      }
+      takeStats.lastSpeechTs = now
+      takeStats.lastSpeechText = clean
+    }
+  }
+  const wc = countTakeWords(clean)
+  const fc = countTakeFillers(clean)
+  if (isFinal) {
+    takeStats.finalWords += wc
+    takeStats.finalFillers += fc
+    takeStats.partialWords = 0
+    takeStats.partialFillers = 0
+    takeStats.lastSpeechText = ''
+  } else {
+    takeStats.partialWords = wc
+    takeStats.partialFillers = fc
+  }
+  updateRecHud()
+}
+
+function updateRecHud() {
+  const hud = $('recHud')
+  if (!hud || !recActive || !takeStats) return
+  const summary = computeTakeSummary(takeStats)
+  const clock = formatTakeDuration(summary.durationMs)
+  hud.textContent = summary.hadVoice ? `${clock} · ${summary.wpm} WPM` : clock
+}
+
+function setRecordingUi(active) {
+  const btn = $('camRecordBtn')
+  const hud = $('recHud')
+  const frame = $('camPane')?.querySelector('.cam-frame')
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(active))
+    btn.setAttribute('aria-label', active ? 'Stop recording' : 'Record local practice take')
+    btn.title = active ? 'Stop recording & review' : 'Record local practice take'
+    const labelSpan = btn.querySelector('span:last-child')
+    if (labelSpan) labelSpan.textContent = active ? 'Stop' : 'Rec'
+  }
+  if (hud) hud.hidden = !active
+  if (frame) frame.classList.toggle('is-recording', active)
+}
+
+function pickRecorderMimeType(hasAudio) {
+  if (typeof MediaRecorder === 'undefined') return null
+  const candidates = hasAudio
+    ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+    : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+  if (typeof MediaRecorder.isTypeSupported !== 'function') return ''
+  for (const type of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(type)) return type
+    } catch {}
+  }
+  return ''
+}
+
+function stopTracks(stream) {
+  if (!stream) return
+  stream.getTracks().forEach(t => { try { t.stop() } catch {} })
+}
+
+function clearRecClock() {
+  if (recClockTimer !== null) {
+    clearInterval(recClockTimer)
+    recClockTimer = null
+  }
+}
+
+function cleanupRecSession(rs) {
+  if (!rs) return
+  stopTracks(rs.audioStream)
+  rs.audioStream = null
+  rs.chunks = []
+  if (recSession === rs) {
+    clearRecClock()
+    recSession = null
+    recRecorder = null
+    recActive = false
+    setRecordingUi(false)
+  }
+}
+
+function cancelCountdown(silent = false) {
+  if (countdownTimer !== null) {
+    clearInterval(countdownTimer)
+    countdownTimer = null
+  }
+  const overlay = $('countdownOverlay')
+  const wasVisible = overlay && !overlay.hidden
+  if (overlay) overlay.hidden = true
+  recSessionId++
+  recStarting = false
+  if (wasVisible && !silent) note('Recording canceled')
+}
+
+function revokeTakeUrl() {
+  const vid = $('takeVideo')
+  if (vid) {
+    try { vid.pause() } catch {}
+    vid.removeAttribute('src')
+    try { vid.load() } catch {}
+  }
+  if (takeBlobUrl) {
+    try { URL.revokeObjectURL(takeBlobUrl) } catch {}
+    takeBlobUrl = ''
+  }
+  takeBlob = null
+}
+
+function openTakeReview(blob, stats, isVideoOnly) {
+  const dlg = $('takeReview')
+  if (!dlg) return
+  revokeTakeUrl()
+  takeBlob = blob
+  takeBlobUrl = URL.createObjectURL(blob)
+  const vid = $('takeVideo')
+  if (vid) vid.src = takeBlobUrl
+
+  const summary = computeTakeSummary(stats)
+  if ($('takeDuration')) $('takeDuration').textContent = formatTakeDuration(summary.durationMs)
+  if ($('takeWords')) $('takeWords').textContent = String(summary.words)
+  if ($('takeWpm')) $('takeWpm').textContent = summary.hadVoice ? String(summary.wpm) : '—'
+  if ($('takePauses')) $('takePauses').textContent = String(summary.pauses)
+  if ($('takeFillers')) $('takeFillers').textContent = String(summary.fillers)
+
+  const notes = []
+  if (isVideoOnly) notes.push('Recorded video only (microphone unavailable or denied).')
+  if (!summary.hadVoice) notes.push('Start mic during a take to track live WPM, pauses, and filler words.')
+  if ($('takeAudioNote')) {
+    $('takeAudioNote').textContent = notes.join(' ')
+    $('takeAudioNote').hidden = !notes.length
+  }
+  if (!dlg.open) dlg.showModal()
+  publish()
+}
+
+function downloadTake() {
+  if (!takeBlobUrl) return
+  const d = new Date()
+  const stamp = [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+    String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0'),
+  ].join('-')
+  const a = document.createElement('a')
+  a.href = takeBlobUrl
+  a.download = `pace-take-${stamp}.webm`
+  document.body.append(a)
+  a.click()
+  a.remove()
+}
+
+function stopRecording({ suppressReview = false } = {}) {
+  cancelCountdown(true)
+  const rs = recSession
+  const recorder = recRecorder
+  if (!rs && !recorder && !recActive) {
+    setRecordingUi(false)
+    return
+  }
+  clearRecClock()
+  if (rs) {
+    rs.suppressReview = suppressReview
+    if (!rs.stats.endedAt) rs.stats.endedAt = Date.now()
+  } else if (takeStats && !takeStats.endedAt) {
+    takeStats.endedAt = Date.now()
+  }
+  // Detach globals immediately so starting a new take cannot collide with this take's async onstop.
+  recSession = null
+  recRecorder = null
+  recActive = false
+  setRecordingUi(false)
+  const targetRecorder = rs?.recorder || recorder
+  if (targetRecorder && targetRecorder.state !== 'inactive') {
+    try {
+      targetRecorder.stop()
+    } catch {
+      cleanupRecSession(rs)
+    }
+  } else {
+    cleanupRecSession(rs)
+  }
+}
+
+async function beginMediaRecording(mySessionId) {
+  if (!camStream || recSessionId !== mySessionId || recStarting) return
+  if (typeof MediaRecorder === 'undefined') {
+    note('Recording not supported in this browser')
+    return
+  }
+
+  recStarting = true
+  let audioStream = null
+  let hasAudio = false
+  try {
+    const micId = $('micSelect')?.value || ''
+    const proc = Boolean($('micProcessing')?.checked)
+    const audioConstraints = { echoCancellation: proc, noiseSuppression: proc, autoGainControl: proc }
+    if (micId) audioConstraints.deviceId = { exact: micId }
+    audioStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false })
+    hasAudio = audioStream.getAudioTracks().length > 0
+    if (!hasAudio) {
+      stopTracks(audioStream)
+      audioStream = null
+    }
+  } catch {
+    audioStream = null
+    hasAudio = false
+  } finally {
+    if (recSessionId === mySessionId) recStarting = false
+  }
+
+  if (recSessionId !== mySessionId || !camStream) {
+    stopTracks(audioStream)
+    return
+  }
+
+  const videoTracks = camStream.getVideoTracks()
+  if (!videoTracks.length) {
+    stopTracks(audioStream)
+    note('No active video track to record')
+    return
+  }
+
+  const tracks = hasAudio ? [...videoTracks, ...audioStream.getAudioTracks()] : [...videoTracks]
+  const combined = new MediaStream(tracks)
+  const mimeType = pickRecorderMimeType(hasAudio)
+  let recorder
+  try {
+    recorder = mimeType ? new MediaRecorder(combined, { mimeType }) : new MediaRecorder(combined)
+  } catch {
+    try {
+      recorder = new MediaRecorder(combined)
+    } catch (err) {
+      stopTracks(audioStream)
+      note('Could not start recorder · ' + (err?.name || 'error'))
+      return
+    }
+  }
+
+  const capturedStats = newTakeStats(Date.now())
+  capturedStats.hasAudio = hasAudio
+  const rs = {
+    id: mySessionId,
+    recorder,
+    audioStream,
+    videoOnly: !hasAudio,
+    mimeType,
+    chunks: [],
+    stats: capturedStats,
+    suppressReview: false,
+  }
+
+  recorder.ondataavailable = e => {
+    if (e.data && e.data.size > 0) rs.chunks.push(e.data)
+  }
+  recorder.onerror = () => {
+    cleanupRecSession(rs)
+    note('Recording error occurred')
+  }
+  recorder.onstop = () => {
+    const chunks = rs.chunks.slice()
+    const stats = rs.stats
+    const suppress = rs.suppressReview
+    const videoOnly = rs.videoOnly
+    const type = rs.recorder.mimeType || rs.mimeType || 'video/webm'
+    cleanupRecSession(rs)
+    if (!stats.endedAt) stats.endedAt = Date.now()
+    if (suppress || !chunks.length) return
+    const blob = new Blob(chunks, { type })
+    openTakeReview(blob, stats, videoOnly)
+  }
+
+  try {
+    recorder.start(250)
+  } catch (err) {
+    stopTracks(audioStream)
+    note('Could not start recording · ' + (err?.name || 'error'))
+    return
+  }
+
+  recSession = rs
+  recRecorder = recorder
+  takeStats = capturedStats
+  recActive = true
+  setRecordingUi(true)
+  updateRecHud()
+  clearRecClock()
+  recClockTimer = setInterval(updateRecHud, 500)
+  if (rs.videoOnly) note('Mic unavailable · Recording video only')
+  else note('Recording locally…')
+}
+
+function startRecording() {
+  if (recActive) {
+    stopRecording()
+    return
+  }
+  if (recStarting || countdownTimer !== null) {
+    cancelCountdown()
+    return
+  }
+  if (!camStream) {
+    note('Turn on camera first to record')
+    return
+  }
+  if (typeof MediaRecorder === 'undefined') {
+    note('Recording not supported in this browser')
+    return
+  }
+  const mySessionId = ++recSessionId
+  if (!recCountdownEnabled) {
+    beginMediaRecording(mySessionId)
+    return
+  }
+  const overlay = $('countdownOverlay')
+  const numEl = $('countdownNum')
+  if (!overlay || !numEl) {
+    beginMediaRecording(mySessionId)
+    return
+  }
+  let remaining = 3
+  numEl.textContent = String(remaining)
+  overlay.hidden = false
+  countdownTimer = setInterval(() => {
+    remaining--
+    if (remaining <= 0) {
+      clearInterval(countdownTimer)
+      countdownTimer = null
+      overlay.hidden = true
+      beginMediaRecording(mySessionId)
+      return
+    }
+    numEl.textContent = String(remaining)
+  }, 1000)
+}
 
 async function populateCamDevices() {
   const select = $('camSelect')
@@ -255,7 +857,9 @@ async function populateCamDevices() {
   } catch {}
 }
 
-function stopCamera(silent = false) {
+function stopCamera(silent = false, suppressReview = false) {
+  cancelCountdown(true)
+  if (recRecorder || recActive) stopRecording({ suppressReview })
   if (camStream) {
     camStream.getTracks().forEach(t => { try { t.stop() } catch {} })
     camStream = null
@@ -301,6 +905,7 @@ async function startCamera(deviceIdOverride) {
     if ($('camPane')) $('camPane').hidden = false
     if ($('workspace')) $('workspace').classList.add('cam-on')
     if ($('camBtn')) $('camBtn').setAttribute('aria-pressed', 'true')
+    applyCamLayout(camLayout, true)
     populateCamDevices()
     if (nodes.length) requestAnimationFrame(layout)
     note('Camera on')
@@ -1111,8 +1716,10 @@ function commandDebounceMs(clean) {
 }
 
 function transcript(text, final) {
+  if ($('countdownOverlay') && !$('countdownOverlay').hidden) return
   const openDialog = document.querySelector('dialog[open]')
   if (openDialog && openDialog !== review) return
+  if (recActive) recordTakeTranscript(text, !!final)
   if (!previous && Date.now() > expires) carry = ''
   const full = (carry + ' ' + String(text || '')).trim()
   const pieces = splitWakePieces(full)
@@ -1404,7 +2011,7 @@ function toggleOrientation(id) {
   if (id === 'mirror') isMirrored = !isMirrored
   if (id === 'vertical') isVertical = !isVertical
   const button = $(id)
-  if (button) button.ariaPressed = String(id === 'mirror' ? isMirrored : isVertical)
+  if (button) button.setAttribute('aria-pressed', String(id === 'mirror' ? isMirrored : isVertical))
   updateOrientation()
   publish()
 }
@@ -2081,6 +2688,23 @@ function setupReader() {
   loadAliasesFromServer()
   applyTheme(currentTheme)
   applyWidth(currentWidth)
+  applyEyeline(eyelinePct)
+  applyOpacity(overlayOpacity, false)
+  applyCamLayout(camLayout, true)
+  if ($('pinBtn')) {
+    $('pinBtn').setAttribute('aria-pressed', String(isOnTop))
+    $('pinBtn').onclick = () => applyOnTop(!isOnTop)
+  }
+  updatePinTooltip()
+  if ($('eyelineSlider')) $('eyelineSlider').oninput = e => applyEyeline(Number(e.target.value))
+  if ($('opacitySlider')) $('opacitySlider').oninput = e => applyOpacity(Number(e.target.value))
+  if ($('recCountdown')) {
+    $('recCountdown').checked = recCountdownEnabled
+    $('recCountdown').onchange = e => {
+      recCountdownEnabled = !!e.target.checked
+      safeSetStorage('paceRecCountdown', String(recCountdownEnabled))
+    }
+  }
   applyReadAll(readAllMode, true)
   setWpm(wpm)
   for (const btn of document.querySelectorAll('[data-theme-choice]')) {
@@ -2089,13 +2713,22 @@ function setupReader() {
   for (const btn of document.querySelectorAll('[data-width]')) {
     btn.onclick = () => applyWidth(btn.dataset.width)
   }
+  for (const btn of document.querySelectorAll('[data-cam-layout]')) {
+    btn.onclick = () => applyCamLayout(btn.dataset.camLayout)
+  }
   if ($('readAll')) $('readAll').onclick = () => applyReadAll(!readAllMode)
   if ($('autoBtn')) $('autoBtn').onclick = toggleAutoScroll
   if ($('wpmSlider')) $('wpmSlider').oninput = e => setWpm(Number(e.target.value))
   if (area) area.addEventListener('input', updateEditorStats)
   $('start').onclick = start
   $('stop').onclick = stop
-  window.addEventListener('pagehide', () => { stop(); stopCalibrationAudio(); stopCamera(true); cast?.close() })
+  window.addEventListener('pagehide', () => {
+    stop()
+    stopCalibrationAudio()
+    stopCamera(true, true)
+    revokeTakeUrl()
+    cast?.close()
+  })
   $('help').onclick = () => { populateMicDevices(); $('guide').showModal(); publish() }
   $('close').onclick = () => { $('guide').close(); publish() }
   $('guide').onclose = () => publish()
@@ -2109,9 +2742,57 @@ function setupReader() {
     publish()
   }
   $('reset').onclick = () => command('restart')
+  if ($('mirror')) {
+    $('mirror').onclick = () => {
+      toggleOrientation('mirror')
+      note(isMirrored ? 'Mirrored horizontally' : 'Normal orientation')
+    }
+  }
+  if ($('vertical')) {
+    $('vertical').onclick = () => {
+      toggleOrientation('vertical')
+      note(isVertical ? 'Flipped vertically' : 'Normal orientation')
+    }
+  }
 
   if ($('camBtn')) $('camBtn').onclick = toggleCamera
   if ($('camClose')) $('camClose').onclick = () => stopCamera()
+  if ($('camRecordBtn')) $('camRecordBtn').onclick = startRecording
+  if ($('countdownCancel')) $('countdownCancel').onclick = () => cancelCountdown()
+  if ($('countdownOverlay')) {
+    $('countdownOverlay').onclick = e => {
+      if (e.target === $('countdownOverlay')) cancelCountdown()
+    }
+  }
+  if ($('takeReview')) {
+    $('takeReview').onclose = () => { revokeTakeUrl(); publish() }
+  }
+  if ($('takeDiscard')) $('takeDiscard').onclick = () => { $('takeReview').close(); note('Take discarded') }
+  if ($('takeDownload')) $('takeDownload').onclick = downloadTake
+  if ($('takeAgain')) {
+    $('takeAgain').onclick = () => {
+      $('takeReview').close()
+      if (camStream) startRecording()
+      else note('Turn on camera to record again')
+    }
+  }
+  initPipDrag()
+  if ($('workspace') && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      if (camLayout === 'pip' && !$('camPane')?.hidden) {
+        const pane = $('camPane')
+        const curX = parseFloat(pane.style.left)
+        const curY = parseFloat(pane.style.top)
+        if (Number.isFinite(curX) && Number.isFinite(curY)) {
+          const clamped = clampPipPosition(curX, curY)
+          pane.style.left = clamped.x + 'px'
+          pane.style.top = clamped.y + 'px'
+        } else {
+          positionPipPane()
+        }
+      }
+    }).observe($('workspace'))
+  }
   if ($('camFlip')) {
     $('camFlip').setAttribute('aria-pressed', String(camSelfie))
     $('camFlip').onclick = () => {
@@ -2148,6 +2829,10 @@ function setupReader() {
   stage.onwheel = e => { if (readAllMode) { stopAutoScroll(); return } wheel += e.deltaY; if (Math.abs(wheel) > 65) { move(Math.sign(wheel)); wheel = 0 } }
 
   window.onkeydown = e => {
+    if ($('countdownOverlay') && !$('countdownOverlay').hidden) {
+      if (e.key === 'Escape') { e.preventDefault(); cancelCountdown() }
+      return
+    }
     if ($('editor').open && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault()
       $('save').click()
@@ -2168,9 +2853,18 @@ function setupReader() {
     if (e.key === '[' && !e.metaKey && !e.ctrlKey && !e.altKey) { setWpm(wpm - 10); note(`Speed · ${wpm} WPM`); return }
     if (e.key === ']' && !e.metaKey && !e.ctrlKey && !e.altKey) { setWpm(wpm + 10); note(`Speed · ${wpm} WPM`); return }
     if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) { toggleCamera(); return }
+    if (e.key.toLowerCase() === 'h' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+      toggleOrientation('mirror')
+      note(isMirrored ? 'Mirrored horizontally' : 'Normal orientation')
+      return
+    }
     if (e.key.toLowerCase() === 'v' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
       toggleOrientation('vertical')
       note(isVertical ? 'Flipped vertically' : 'Normal orientation')
+      return
+    }
+    if (e.key.toLowerCase() === 't' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+      applyOnTop(!isOnTop)
       return
     }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); move(e.key === 'ArrowUp' ? -1 : 1) }
@@ -2586,5 +3280,8 @@ if (CONFIG.mode === 'lan') {
   render()
   new ResizeObserver(layout).observe(stage)
   setupReader()
-  window.addEventListener('pywebviewready', () => applyTheme(currentTheme))
+  window.addEventListener('pywebviewready', () => {
+    applyTheme(currentTheme)
+    syncDesktopWindowState()
+  })
 }

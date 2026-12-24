@@ -86,10 +86,10 @@ def _save_aliases_locked(clean: dict[str, str]) -> dict[str, str]:
 
 
 def _load_aliases_locked() -> dict[str, str]:
-    path = _aliases_file()
-    if not path.is_file():
-        return {}
     try:
+        path = _aliases_file()
+        if not path.is_file():
+            return {}
         if path.stat().st_size > MAX_ALIAS_FILE_BYTES:
             return {}
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -263,13 +263,21 @@ def inject_config(html: str, config: dict) -> tuple[str, str]:
     return tag + html, digest
 
 
-def build_csp(connect_host: str, script_sha256: str | None = None) -> str:
+def build_csp(
+    connect_host: str,
+    script_sha256: str | None = None,
+    *,
+    allow_blob_media: bool = False,
+    allow_self_connect: bool = False,
+) -> str:
     """Build a strict Content-Security-Policy header value."""
     script_src = f"'self' 'sha256-{script_sha256}'" if script_sha256 else "'self'"
+    media_src = "'self' data: blob:" if allow_blob_media else "'self' data:"
+    connect_src = f"'self' ws://{connect_host}" if allow_self_connect else f"ws://{connect_host}"
     return (
         f"default-src 'self'; script-src {script_src}; img-src 'self' data:; "
-        f"media-src 'self' data:; style-src 'unsafe-inline'; "
-        f"connect-src ws://{connect_host}; frame-ancestors 'none'"
+        f"media-src {media_src}; style-src 'unsafe-inline'; "
+        f"connect-src {connect_src}; frame-ancestors 'none'"
     )
 
 
@@ -413,7 +421,14 @@ async def run_server(
                 "OK",
                 html,
                 content_type=content_type,
-                extra_headers={"Content-Security-Policy": build_csp(expected_host, digest)},
+                extra_headers={
+                    "Content-Security-Policy": build_csp(
+                        expected_host,
+                        digest,
+                        allow_blob_media=True,
+                        allow_self_connect=True,
+                    )
+                },
                 head_only=head_only,
             )
         if content_type.startswith("text/"):
@@ -425,7 +440,13 @@ async def run_server(
             "OK",
             body,
             content_type=content_type,
-            extra_headers={"Content-Security-Policy": build_csp(expected_host)},
+            extra_headers={
+                "Content-Security-Policy": build_csp(
+                    expected_host,
+                    allow_blob_media=True,
+                    allow_self_connect=True,
+                )
+            },
             head_only=head_only,
         )
 

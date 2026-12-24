@@ -100,7 +100,15 @@ class ServerHardeningTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(hdrs.get("x-frame-options"), "DENY")
                     self.assertEqual(hdrs.get("cross-origin-resource-policy"), "same-origin")
                     self.assertIn("permissions-policy", hdrs)
-                    self.assertIn("content-security-policy", hdrs)
+                    csp = hdrs.get("content-security-policy", "")
+                    self.assertIn("media-src 'self' data: blob:;", csp)
+                    self.assertIn(f"connect-src 'self' ws://127.0.0.1:{port};", csp)
+
+                    # Default (LAN) CSP stays locked down without blob: or 'self' HTTP connect
+                    lan_csp = server.build_csp("192.168.1.10:5555")
+                    self.assertIn("media-src 'self' data:;", lan_csp)
+                    self.assertNotIn("blob:", lan_csp)
+                    self.assertIn("connect-src ws://192.168.1.10:5555;", lan_csp)
 
                     # HEAD /aliases returns 200 with empty body
                     st_h, hdrs_h, body_h = await asyncio.to_thread(_http_req, "127.0.0.1", port, "HEAD", "/aliases")
@@ -147,6 +155,10 @@ class ServerHardeningTest(unittest.IsolatedAsyncioTestCase):
                 # Invalid update must NOT overwrite or delete an existing valid alias
                 merged = server._merge_and_save_aliases({"promter": "bad1", "other": "word"})
                 self.assertEqual(merged, {"promter": "prompter", "other": "word"})
+
+    async def test_load_aliases_returns_empty_on_permission_error(self):
+        with patch.object(Path, "is_file", side_effect=PermissionError("Access denied")):
+            self.assertEqual(server._load_aliases(), {})
 
     async def test_format_host_port_ipv6(self):
         self.assertEqual(server._format_host_port("127.0.0.1", 8769), "127.0.0.1:8769")

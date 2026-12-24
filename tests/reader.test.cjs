@@ -110,7 +110,11 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
   const context = await browser.newContext({ viewport: { width: 1180, height: 740 } })
   const page = await context.newPage()
   const errors = []
+  const consoleErrors = []
   page.on('pageerror', err => errors.push(err.message))
+  page.on('console', msg => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text())
+  })
 
   await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('#copy')
@@ -232,17 +236,142 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
     assert.equal(await position(), posBeforeGuide, 'Voice commands must be gated while #guide is open')
     await page.click('#close')
 
-    // Read all persistence (replaced removed Mirror/Flip footer buttons)
+    // Read all persistence
     await page.click('#readAll')
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForSelector('#readAll')
     assert.equal(await page.getAttribute('#readAll', 'aria-pressed'), 'true')
     await page.click('#readAll')
-    // Camera toggle button exists and defaults off (Mirror/Flip buttons removed)
-    assert.equal(await page.locator('#mirror').count(), 0)
-    assert.equal(await page.locator('#vertical').count(), 0)
+    // Mirror & Flip buttons exist, toggle aria-pressed, and transform #stage
+    assert.equal(await page.locator('#mirror').count(), 1)
+    assert.equal(await page.locator('#vertical').count(), 1)
+    assert.equal(await page.getAttribute('#mirror', 'aria-pressed'), 'false')
+    assert.equal(await page.getAttribute('#vertical', 'aria-pressed'), 'false')
+    await page.click('#mirror')
+    assert.equal(await page.getAttribute('#mirror', 'aria-pressed'), 'true')
+    assert.equal(await page.evaluate(() => stage.style.transform), 'scale(-1, 1)')
+    await page.click('#vertical')
+    assert.equal(await page.getAttribute('#vertical', 'aria-pressed'), 'true')
+    assert.equal(await page.evaluate(() => stage.style.transform), 'scale(-1, -1)')
+    await page.keyboard.press('h')
+    assert.equal(await page.getAttribute('#mirror', 'aria-pressed'), 'false')
+    assert.equal(await page.evaluate(() => stage.style.transform), 'scale(1, -1)')
+    await page.keyboard.press('v')
+    assert.equal(await page.getAttribute('#vertical', 'aria-pressed'), 'false')
+    assert.equal(await page.evaluate(() => stage.style.transform), 'scale(1, 1)')
+    // Camera toggle button exists and defaults off
     assert.equal(await page.getAttribute('#camBtn', 'aria-pressed'), 'false')
     assert.equal(await page.locator('#camPane').isHidden(), true)
+  })
+
+  await t.test('pin, opacity, eyeline, camera layouts, recording dialogs, .seg pill, and Settings docs', async () => {
+    // Pin button in browser mode (no pywebview API) — safe tooltip, persists, shortcut T
+    assert.equal(await page.locator('#pinBtn').count(), 1)
+    assert.equal(await page.getAttribute('#pinBtn', 'title'), 'Always on top (desktop app)')
+    assert.equal(await page.getAttribute('#pinBtn', 'aria-pressed'), 'false')
+    await page.click('#pinBtn')
+    assert.equal(await page.getAttribute('#pinBtn', 'aria-pressed'), 'true')
+    assert.equal(await page.evaluate(() => localStorage.getItem('paceOnTop')), 'true')
+    await page.keyboard.press('t')
+    assert.equal(await page.getAttribute('#pinBtn', 'aria-pressed'), 'false')
+
+    // Quiet neutral .seg CSS override check (not red accent pill)
+    const segColors = await page.evaluate(() => {
+      const btn = document.querySelector('.seg button[aria-pressed="true"]')
+      const rootAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+      return { bg: getComputedStyle(btn).backgroundColor, rootAccent }
+    })
+    assert.notEqual(segColors.bg, 'rgb(217, 45, 32)', 'Selected .seg pill should use neutral surface, not red accent')
+
+    // Settings: Eyeline height, Overlay opacity, Shortcuts, and Voice edit docs
+    await page.click('#help')
+    await page.waitForSelector('#guide[open]')
+    assert.equal(await page.textContent('#eyelineVal'), '35%')
+    assert.equal(await page.textContent('#opacityVal'), '100%')
+
+    await page.locator('#eyelineSlider').fill('48')
+    await page.locator('#eyelineSlider').dispatchEvent('input')
+    assert.equal(await page.textContent('#eyelineVal'), '48%')
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--eyeline').trim()), '48%')
+    assert.equal(await page.evaluate(() => localStorage.getItem('paceEyeline')), '48')
+
+    await page.locator('#opacitySlider').fill('75')
+    await page.locator('#opacitySlider').dispatchEvent('input')
+    assert.equal(await page.textContent('#opacityVal'), '75%')
+    assert.equal(await page.evaluate(() => localStorage.getItem('paceOpacity')), '75')
+
+    const guideText = await page.textContent('#guide')
+    for (const label of ['Camera', 'Mirror', 'Flip', 'Always on top']) {
+      assert.ok(guideText.includes(label), `Shortcuts grid missing ${label}`)
+    }
+    for (const cmd of ['remove this part', 'replace this sentence with', 'confirm', 'cancel']) {
+      assert.ok(guideText.includes(cmd), `Voice commands card missing "${cmd}"`)
+    }
+    await page.click('#close')
+
+    // Camera layout buttons & persistence
+    assert.equal(await page.locator('button[data-cam-layout]').count(), 3)
+    await page.evaluate(() => applyCamLayout('top', true))
+    assert.equal(await page.getAttribute('#workspace', 'data-cam-layout'), 'top')
+    assert.equal(await page.evaluate(() => localStorage.getItem('paceCamLayout')), 'top')
+    await page.evaluate(() => applyCamLayout('pip', true))
+    assert.equal(await page.getAttribute('#workspace', 'data-cam-layout'), 'pip')
+    await page.evaluate(() => applyCamLayout('side', true))
+    assert.equal(await page.getAttribute('#workspace', 'data-cam-layout'), 'side')
+
+    // Recording & review elements exist and telemetry calculates accurately
+    assert.equal(await page.locator('#camRecordBtn').count(), 1)
+    assert.equal(await page.locator('#countdownOverlay').count(), 1)
+    assert.equal(await page.locator('#takeReview').count(), 1)
+    const telemetry = await page.evaluate(() => {
+      const s = newTakeStats(1000)
+      takeStats = s
+      recActive = true
+      recordTakeTranscript('hello um world today', false, 1500)
+      recordTakeTranscript('hello um world today friend', true, 2000)
+      recordTakeTranscript('like ah next line', true, 4200)
+      recActive = false
+      s.endedAt = 11000
+      const out = computeTakeSummary(s)
+      takeStats = null
+      return out
+    })
+    assert.equal(telemetry.words, 9)
+    assert.equal(telemetry.fillers, 3)
+    assert.equal(telemetry.pauses, 1)
+    assert.equal(telemetry.wpm, 54)
+
+    // Voice commands gated while #takeReview is open
+    const posBeforeReview = await position()
+    await page.evaluate(() => $('takeReview').showModal())
+    await say('prompter next paragraph', true)
+    assert.equal(await position(), posBeforeReview, 'Voice commands must be gated while #takeReview is open')
+    await page.evaluate(() => $('takeReview').close())
+
+    // Reload persistence check for opacity, eyeline, and camera layout
+    await page.evaluate(() => applyCamLayout('top', true))
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('#workspace')
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--eyeline').trim()), '48%')
+    assert.equal(await page.getAttribute('#workspace', 'data-cam-layout'), 'top')
+    assert.equal(await page.textContent('#opacityVal'), '75%')
+    // Reset to defaults so subsequent screenshots look clean
+    await page.evaluate(() => {
+      applyEyeline(35)
+      applyOpacity(100)
+      applyCamLayout('side', true)
+      applyOnTop(false, true)
+    })
+
+    // Verify Cobalt Slate theme renders cleanly too
+    await page.evaluate(() => applyTheme('cobalt'))
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'cobalt')
+    const cobaltSeg = await page.evaluate(() => {
+      const btn = document.querySelector('.seg button[aria-pressed="true"]')
+      return getComputedStyle(btn).backgroundColor
+    })
+    assert.notEqual(cobaltSeg, 'rgb(96, 165, 250)', 'Selected .seg pill in Cobalt should stay neutral, not bright blue')
+    await page.evaluate(() => applyTheme('paper'))
   })
 
   await t.test('local #remote page communicates via BroadcastChannel', async () => {
@@ -324,4 +453,5 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
   })
 
   assert.deepEqual(errors, [], `Unexpected page errors: ${errors.join(' | ')}`)
+  assert.deepEqual(consoleErrors, [], `Unexpected console errors: ${consoleErrors.join(' | ')}`)
 })

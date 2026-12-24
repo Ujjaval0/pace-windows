@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import ctypes
 import inspect
+import math
 import os
 import re
 import shutil
@@ -28,6 +29,228 @@ from app.server import run_server  # noqa: E402
 DEFAULT_APP_PORT = 18769
 DEFAULT_DEV_PORT = 8769
 WINDOW_BG = "#f6f4ef"
+MIN_WINDOW_OPACITY = 0.35
+MAX_WINDOW_OPACITY = 1.0
+
+# Win32 constants for always-on-top and layered window opacity
+_GWL_EXSTYLE = -20
+_WS_EX_LAYERED = 0x00080000
+_LWA_ALPHA = 0x00000002
+_HWND_TOPMOST = -1
+_HWND_NOTOPMOST = -2
+_SWP_NOSIZE = 0x0001
+_SWP_NOMOVE = 0x0002
+_SWP_NOACTIVATE = 0x0010
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _extract_hwnd(win: Any) -> int | None:
+    """Return the native window handle as a positive int, or None if unavailable."""
+    native = getattr(win, "native", None)
+    if native is None:
+        return None
+    handle = getattr(native, "Handle", None)
+    if handle is None:
+        return None
+    try:
+        to_int64 = getattr(handle, "ToInt64", None)
+        if callable(to_int64):
+            val = int(to_int64())
+        elif isinstance(handle, int) and not isinstance(handle, bool):
+            val = handle
+        else:
+            return None
+        return val if val > 0 else None
+    except Exception:
+        return None
+
+
+def _validate_opacity(opacity: Any) -> float:
+    """Validate and clamp window opacity to [MIN_WINDOW_OPACITY, MAX_WINDOW_OPACITY]."""
+    if isinstance(opacity, bool) or not isinstance(opacity, (int, float)):
+        raise ValueError("Opacity must be a finite number")
+    try:
+        value = float(opacity)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Opacity must be a finite number") from exc
+    if not math.isfinite(value):
+        raise ValueError("Opacity must be a finite number")
+    return max(MIN_WINDOW_OPACITY, min(MAX_WINDOW_OPACITY, value))
+
+
+def _apply_on_top(win: Any, enabled: bool) -> bool:
+    """Toggle always-on-top via pywebview and Win32 SetWindowPos when available."""
+    if win is None:
+        return False
+    applied = False
+    try:
+        win.on_top = enabled
+        applied = True
+    except Exception:
+        pass
+
+    if sys.platform == "win32":
+        hwnd = _extract_hwnd(win)
+        if hwnd is not None:
+            try:
+                user32 = ctypes.windll.user32
+                insert_after = ctypes.c_void_p(_HWND_TOPMOST if enabled else _HWND_NOTOPMOST)
+                flags = ctypes.c_uint(_SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE)
+                ok = bool(
+                    user32.SetWindowPos(
+                        ctypes.c_void_p(hwnd),
+                        insert_after,
+                        ctypes.c_int(0),
+                        ctypes.c_int(0),
+                        ctypes.c_int(0),
+                        ctypes.c_int(0),
+                        flags,
+                    )
+                )
+                if ok:
+                    applied = True
+            except Exception:
+                pass
+    return applied
+
+
+def _apply_opacity(win: Any, opacity: float) -> bool:
+    """Apply clamped window opacity via Win32 layered attributes or WinForms Opacity."""
+    if win is None:
+        return False
+    clamped = _validate_opacity(opacity)
+    applied = False
+
+    if sys.platform == "win32":
+        hwnd = _extract_hwnd(win)
+        if hwnd is not None:
+            try:
+                user32 = ctypes.windll.user32
+                hwnd_p = ctypes.c_void_p(hwnd)
+                ex_style = int(user32.GetWindowLongW(hwnd_p, ctypes.c_int(_GWL_EXSTYLE)))
+                if clamped >= 1.0 and not (ex_style & _WS_EX_LAYERED):
+                    applied = True
+                else:
+                    if not (ex_style & _WS_EX_LAYERED):
+                        user32.SetWindowLongW(
+                            hwnd_p,
+                            ctypes.c_int(_GWL_EXSTYLE),
+                            ctypes.c_long(ex_style | _WS_EX_LAYERED),
+                        )
+                    alpha = max(0, min(255, int(round(clamped * 255))))
+                    ok = bool(
+                        user32.SetLayeredWindowAttributes(
+                            hwnd_p,
+                            ctypes.c_uint32(0),
+                            ctypes.c_ubyte(alpha),
+                            ctypes.c_uint32(_LWA_ALPHA),
+                        )
+                    )
+                    if ok:
+                        applied = True
+            except Exception:
+                pass
+
+    if not applied:
+        native = getattr(win, "native", None)
+        if native is not None and hasattr(native, "Opacity"):
+            def _set_native_opacity() -> None:
+                try:
+                    native.Opacity = clamped
+                except Exception:
+                    pass
+
+            try:
+                _invoke_on_ui(native, _set_native_opacity)
+                applied = True
+            except Exception:
+                pass
+
+    return applied
+
+
+class PaceApi:
+    """PyWebView JavaScript API bridge for native Pace window controls."""
+
+    def __init__(
+        self,
+        get_reader_win: Any,
+        get_remote_win: Any,
+        apply_dwm_theme: Any,
+        state: dict[str, Any],
+        state_lock: threading.Lock,
+    ) -> None:
+        self._get_reader_win = get_reader_win
+        self._get_remote_win = get_remote_win
+        self._apply_dwm_theme = apply_dwm_theme
+        self._state = state
+        self._state_lock = state_lock
+
+    def set_theme(self, bg_hex: str, is_dark: bool, text_hex: str = "#18181b") -> None:
+        bg = str(bg_hex)
+        txt = str(text_hex)
+        if not _HEX_COLOR_RE.fullmatch(bg) or not _HEX_COLOR_RE.fullmatch(txt):
+            return
+        with self._state_lock:
+            if self._state.get("closing"):
+                return
+        reader_win = self._get_reader_win()
+        if reader_win is not None:
+            self._apply_dwm_theme(reader_win, bg, bool(is_dark), txt)
+        remote_win = self._get_remote_win()
+        if remote_win is not None:
+            self._apply_dwm_theme(remote_win, bg, bool(is_dark), txt)
+
+    def set_on_top(self, enabled: bool) -> dict[str, Any]:
+        if not isinstance(enabled, bool):
+            with self._state_lock:
+                current = bool(self._state.get("on_top", False))
+            return {
+                "ok": False,
+                "error": "enabled must be a boolean",
+                "onTop": current,
+            }
+        with self._state_lock:
+            if self._state.get("closing"):
+                current = bool(self._state.get("on_top", False))
+                return {
+                    "ok": False,
+                    "error": "window is closing",
+                    "onTop": current,
+                }
+            self._state["on_top"] = enabled
+        _apply_on_top(self._get_reader_win(), enabled)
+        return {"ok": True, "onTop": enabled}
+
+    def set_opacity(self, opacity: float) -> dict[str, Any]:
+        try:
+            clamped = _validate_opacity(opacity)
+        except ValueError as exc:
+            with self._state_lock:
+                current = float(self._state.get("opacity", MAX_WINDOW_OPACITY))
+            return {
+                "ok": False,
+                "error": str(exc),
+                "opacity": current,
+            }
+        with self._state_lock:
+            if self._state.get("closing"):
+                current = float(self._state.get("opacity", MAX_WINDOW_OPACITY))
+                return {
+                    "ok": False,
+                    "error": "window is closing",
+                    "opacity": current,
+                }
+            self._state["opacity"] = clamped
+        _apply_opacity(self._get_reader_win(), clamped)
+        return {"ok": True, "opacity": clamped}
+
+    def get_window_state(self) -> dict[str, Any]:
+        with self._state_lock:
+            return {
+                "onTop": bool(self._state.get("on_top", False)),
+                "opacity": float(self._state.get("opacity", MAX_WINDOW_OPACITY)),
+            }
 
 
 def _ensure_std_streams() -> None:
@@ -337,8 +560,11 @@ def _run_app(port: int) -> int:
         "remote_opening": False,
         "closing": False,
         "hooked": set(),
+        "on_top": False,
+        "opacity": MAX_WINDOW_OPACITY,
     }
     state_lock = threading.Lock()
+    reader_holder: dict[str, Any] = {"win": None}
 
     def _bring_to_front(win: Any) -> None:
         try:
@@ -519,19 +745,13 @@ def _run_app(port: int) -> int:
         except Exception:
             pass
 
-    hex_color_re = re.compile(r"^#[0-9a-fA-F]{6}$")
+    def _get_reader_win() -> Any:
+        with state_lock:
+            return reader_holder["win"]
 
-    class PaceApi:
-        def set_theme(self, bg_hex: str, is_dark: bool, text_hex: str = "#18181b") -> None:
-            bg = str(bg_hex)
-            txt = str(text_hex)
-            if not hex_color_re.fullmatch(bg) or not hex_color_re.fullmatch(txt):
-                return
-            _apply_dwm_theme(reader_win, bg, bool(is_dark), txt)
-            with state_lock:
-                rw = state["remote"]
-            if rw is not None:
-                _apply_dwm_theme(rw, bg, bool(is_dark), txt)
+    def _get_remote_win() -> Any:
+        with state_lock:
+            return state["remote"]
 
     reader_kwargs = _create_window_kwargs(
         webview.create_window,
@@ -542,8 +762,16 @@ def _run_app(port: int) -> int:
         min_size=(520, 420),
         icon_file=icon_file,
     )
-    reader_kwargs["js_api"] = PaceApi()
+    reader_kwargs["js_api"] = PaceApi(
+        get_reader_win=_get_reader_win,
+        get_remote_win=_get_remote_win,
+        apply_dwm_theme=_apply_dwm_theme,
+        state=state,
+        state_lock=state_lock,
+    )
     reader_win = webview.create_window(**reader_kwargs)
+    with state_lock:
+        reader_holder["win"] = reader_win
 
     def _on_reader_loaded() -> None:
         _attach_webview2_handlers(reader_win, allow_mic=True)
@@ -554,6 +782,10 @@ def _run_app(port: int) -> int:
             state["closing"] = True
             remote_win = state["remote"]
             state["remote"] = None
+            reader_holder["win"] = None
+            state["on_top"] = False
+            state["opacity"] = MAX_WINDOW_OPACITY
+            state["hooked"].clear()
         if remote_win is not None:
             try:
                 remote_win.destroy()
@@ -585,6 +817,11 @@ def _run_app(port: int) -> int:
     finally:
         with state_lock:
             state["closing"] = True
+            state["remote"] = None
+            reader_holder["win"] = None
+            state["on_top"] = False
+            state["opacity"] = MAX_WINDOW_OPACITY
+            state["hooked"].clear()
         server.stop()
 
 
