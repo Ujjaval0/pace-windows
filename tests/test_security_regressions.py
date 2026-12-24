@@ -263,7 +263,7 @@ class WirelessHardeningTest(unittest.IsolatedAsyncioTestCase):
                 origin = f"http://{ip}:{port}"
                 rem_tok = sess["remoteUrl"].split("#remote:")[1]
 
-                # Check LAN headers + 405 + no server header
+                # Check LAN headers + 405 + no server header + /api/scripts blocked on LAN
                 st, hdrs, _ = await asyncio.to_thread(_http_req, ip, port, "GET", "/")
                 self.assertEqual(st, 200)
                 self.assertNotIn("server", hdrs)
@@ -272,6 +272,11 @@ class WirelessHardeningTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("microphone=()", hdrs.get("permissions-policy", ""))
                 st_post, _, _ = await asyncio.to_thread(_http_req, ip, port, "POST", "/")
                 self.assertEqual(st_post, 405)
+                for blocked_path in ("/api/scripts", "/api/scripts/import", "/api/scripts/" + "a" * 32):
+                    st_blk, _, _ = await asyncio.to_thread(_http_req, ip, port, "GET", blocked_path)
+                    self.assertEqual(st_blk, 404, f"{blocked_path} must not be exposed on LAN")
+                    st_blk_post, _, _ = await asyncio.to_thread(_http_req, ip, port, "POST", blocked_path)
+                    self.assertEqual(st_blk_post, 405, f"POST {blocked_path} must be rejected on LAN")
 
                 async with connect(f"ws://{ip}:{port}/watch", origin=origin, proxy=None) as ws:
                     await ws.send(json.dumps({"role": "remote", "token": rem_tok, "ua": "Bad\r\nUA\x00Test"}))
@@ -301,6 +306,17 @@ class WirelessHardeningTest(unittest.IsolatedAsyncioTestCase):
                     cmd = await host.next_event("command")
                     self.assertEqual(cmd["requestId"], "r3")
                     self.assertEqual(cmd["action"], "down")
+
+                    # Priority 2 remote parity actions forwarded cleanly
+                    for idx, action in enumerate(
+                        ("auto_toggle", "wpm_up", "wpm_down", "read_all", "width_lens", "width_studio", "width_wide"),
+                        start=10,
+                    ):
+                        rid = f"p2-{idx}"
+                        await ws.send(json.dumps({"type": "command", "requestId": rid, "action": action}))
+                        fwd = await host.next_event("command")
+                        self.assertEqual(fwd["requestId"], rid)
+                        self.assertEqual(fwd["action"], action)
             finally:
                 host.close()
                 await asyncio.wait_for(task, 4.0)

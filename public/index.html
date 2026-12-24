@@ -235,6 +235,120 @@ footer .seg button[aria-pressed=true]:hover, .seg button[aria-pressed=true]:hove
 #copy .current{color:var(--text)}
 #copy .matched.current{color:var(--accent)}
 
+/* Stage directions, speaker labels, dividers, emphasis */
+#copy .cue{
+  display:inline-block;font:600 .38em/1.25 var(--font);vertical-align:middle;
+  padding:.24em .62em;margin:0 .18em;border-radius:999px;
+  background:var(--surface-2);color:var(--muted);border:1px solid var(--border-strong);
+  letter-spacing:.04em;text-transform:uppercase;user-select:none;cursor:default
+}
+#copy .speaker{
+  display:inline-block;font:700 .38em/1.25 var(--font);vertical-align:middle;
+  padding:.22em .58em;margin-right:.32em;border-radius:6px;
+  background:var(--secondary-soft);color:var(--secondary);
+  letter-spacing:.06em;text-transform:uppercase;user-select:none;cursor:default
+}
+#copy .script-divider{
+  border:0;height:1px;background:var(--border-strong);margin:.55em 0;width:100%
+}
+#copy .emph{font-weight:800;color:var(--accent)}
+#copy .emph.past{color:var(--dim);opacity:.85}
+#copy .emph.current{color:var(--accent)}
+#stage.read-all #copy .emph{color:var(--accent)!important}
+
+/* Drag-and-drop import highlight */
+#stage.drop-active::after,dialog.side-panel.drop-active::after{
+  content:"Drop .txt, .md, .srt, or .docx to import";
+  position:absolute;inset:12px;z-index:40;display:grid;place-items:center;
+  border:2px dashed var(--accent);border-radius:16px;
+  background:rgba(24,24,27,.06);backdrop-filter:blur(2px);
+  font:600 15px var(--font);color:var(--accent);pointer-events:none
+}
+[data-theme="cobalt"] #stage.drop-active::after,[data-theme="cobalt"] dialog.side-panel.drop-active::after{
+  background:rgba(96,165,250,.10)
+}
+
+/* Live take timer & pacing badge */
+#takeClock{
+  font:600 11.5px var(--mono);font-variant-numeric:tabular-nums;
+  color:var(--muted);white-space:nowrap
+}
+.pace-badge{
+  display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;
+  font:600 10.5px var(--font);letter-spacing:.02em;white-space:nowrap;
+  background:var(--surface-2);color:var(--muted);border:1px solid var(--border)
+}
+.pace-badge.good{background:var(--secondary-soft);color:var(--secondary);border-color:transparent}
+.pace-badge.fast{background:var(--danger-bg);color:var(--danger-text);border-color:var(--danger-border)}
+.pace-badge.slow{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+
+/* Script Library inside #editor side panel */
+.editor-tabs{
+  display:inline-flex;background:var(--surface-2);padding:2px;border-radius:8px;gap:2px
+}
+.editor-tabs button{
+  min-height:26px;min-width:auto;padding:0 10px;font-size:12px;font-weight:500;
+  background:transparent;border:0;color:var(--muted);border-radius:6px;box-shadow:none
+}
+.editor-tabs button[aria-selected=true]{
+  background:var(--surface);color:var(--text);font-weight:600;
+  box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--border)
+}
+#editorWritePane,#editorLibPane{
+  flex:1;min-height:0;display:flex;flex-direction:column;gap:8px
+}
+.meta-row{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
+.meta-row input,#libSearch,#libFolderFilter{
+  width:100%;min-height:32px;padding:0 10px;border-radius:8px;
+  background:var(--bg);color:var(--text);border:1px solid var(--border-strong);
+  font:12.5px var(--font)
+}
+.meta-row input:focus,#libSearch:focus,#libFolderFilter:focus{
+  outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)
+}
+.lib-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lib-toolbar button{min-height:29px;padding:0 9px;font-size:12px}
+.lib-filters{display:grid;grid-template-columns:1.3fr 1fr auto;gap:6px;align-items:center}
+#libList{
+  list-style:none;margin:0;padding:0;flex:1;min-height:0;overflow-y:auto;
+  display:flex;flex-direction:column;gap:7px
+}
+.lib-item{
+  background:var(--bg);border:1px solid var(--border);border-radius:11px;
+  padding:9px 11px;display:flex;flex-direction:column;gap:6px
+}
+.lib-item.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-soft)}
+.lib-item-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lib-item-title{
+  font-size:13.5px;font-weight:600;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+.lib-item-meta{
+  display:flex;align-items:center;flex-wrap:wrap;gap:6px;
+  font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums
+}
+.lib-folder-badge{
+  background:var(--surface-2);border:1px solid var(--border);color:var(--upcoming);
+  border-radius:999px;padding:1px 7px;font-size:10.5px;font-weight:600
+}
+.lib-item-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.lib-item-actions button{min-height:26px;padding:0 8px;font-size:11.5px;border-radius:7px}
+#libEmpty{font-size:12.5px;color:var(--muted);text-align:center;padding:24px 10px}
+#libNotice{font-size:11.5px;color:var(--danger-text);margin:0}
+#targetDuration{
+  width:72px;min-height:30px;padding:0 8px;border-radius:8px;
+  background:var(--surface);color:var(--text);border:1px solid var(--border-strong);
+  font:13px var(--font);font-variant-numeric:tabular-nums
+}
+#targetDurVal{font-variant-numeric:tabular-nums;font-weight:600;color:var(--upcoming)}
+.remote-width-row{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.remote-width-row button{min-height:32px;padding:0 12px;font-size:12.5px;border-radius:8px}
+.remote-width-row button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.lan-width-row{display:grid;grid-template-columns:repeat(3,1fr) auto;gap:7px;align-items:center}
+.lan-width-row button{min-height:38px;font-size:12.5px;border-radius:10px}
+.lan-width-row button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+#lanWpmVal{font:600 12px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums;padding:0 6px}
+
 /* Crisp vertical accent reading bar */
 #marker{
   position:absolute;top:var(--eyeline);left:clamp(6px,1.5vw,22px);
@@ -684,7 +798,7 @@ kbd{
 </div>
 <div id="meter"><div id="bar"></div></div>
 <footer>
-<div id="signal"><div><span id="status" role="status">Mic off</span><span id="level"><span id="volume"></span></span></div><span id="heard"></span></div>
+<div id="signal"><div><span id="status" role="status">Mic off</span><span id="level"><span id="volume"></span></span><span id="takeClock" hidden>00:00</span><span id="paceBadge" class="pace-badge" hidden>On pace</span></div><span id="heard"></span></div>
 <button id="readAll" aria-pressed="false" title="Show entire script evenly lit (R)" aria-keyshortcuts="R"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Read all</span></button>
 <span class="nav-sep" aria-hidden="true"></span>
 <div class="seg width-seg" role="group" aria-label="Reading column width">
@@ -711,13 +825,41 @@ kbd{
 
 <dialog id="editor" class="side-panel">
 <div class="row panel-head">
-  <h2>Script</h2>
+  <div class="row" style="gap:10px">
+    <h2>Script</h2>
+    <div class="editor-tabs" role="tablist" aria-label="Editor view">
+      <button id="editorTabWrite" role="tab" aria-selected="true" type="button">Write</button>
+      <button id="editorTabLib" role="tab" aria-selected="false" type="button">Library</button>
+    </div>
+  </div>
   <div class="row" style="gap:6px">
     <button id="popoutRemote" class="icon small" type="button" title="Pop out remote window" aria-label="Pop out remote window"><svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14M5 8v11a1 1 0 0 0 1 1h11"/></svg></button>
     <button id="clear" class="small" type="button">Clear</button>
   </div>
 </div>
-<textarea aria-label="Script" placeholder="Paste your script… Blank line between paragraphs." spellcheck="false"></textarea>
+<div id="editorWritePane">
+  <div class="meta-row">
+    <input id="scriptTitle" type="text" maxlength="120" placeholder="Title (optional)" aria-label="Script title">
+    <input id="scriptFolder" type="text" maxlength="60" placeholder="Folder" aria-label="Script folder">
+  </div>
+  <div class="lib-toolbar">
+    <button id="saveToLib" type="button" class="small">Save to library</button>
+    <button id="importScriptBtn" type="button" class="small">Import</button>
+    <input id="importFileInput" type="file" accept=".txt,.md,.srt,.docx" hidden aria-label="Import script file">
+    <button id="exportScriptBtn" type="button" class="small">Export</button>
+  </div>
+  <textarea aria-label="Script" placeholder="Paste your script… Use [PAUSE 2s] cues, --- dividers, HOST: labels, or **emphasis**." spellcheck="false"></textarea>
+</div>
+<div id="editorLibPane" hidden>
+  <div class="lib-filters">
+    <input id="libSearch" type="search" placeholder="Search scripts…" aria-label="Search library">
+    <select id="libFolderFilter" aria-label="Filter by folder"><option value="">All folders</option></select>
+    <button id="libNewBtn" type="button" class="small">+ New</button>
+  </div>
+  <p id="libNotice" hidden></p>
+  <ul id="libList" aria-label="Saved scripts"></ul>
+  <p id="libEmpty" hidden>No saved scripts yet. Save one from the Write tab.</p>
+</div>
 <div class="row panel-foot">
   <span id="editorStats" class="muted-sm"></span>
   <div class="row" style="gap:8px">
@@ -771,6 +913,11 @@ kbd{
   </label>
   <label for="wpmSlider">Auto-scroll <span id="wpmVal">150 WPM</span></label>
   <input id="wpmSlider" type="range" min="80" max="260" step="10" value="150" aria-label="Auto-scroll speed in words per minute">
+  <label for="targetDuration">Target duration <span id="targetDurVal">Off</span></label>
+  <div class="row" style="gap:8px;justify-content:flex-start">
+    <input id="targetDuration" type="number" min="0" max="120" step="0.5" value="0" aria-label="Target duration in minutes">
+    <span class="muted-sm">min (0 = off)</span>
+  </div>
   <label class="check">
     <input type="checkbox" id="micProcessing">
     <span>Mic processing</span>
@@ -942,6 +1089,16 @@ kbd{
     <button data-action="pause" id="hold">Pause</button>
     <button data-action="mirror">Mirror</button>
     <button data-action="focus">Focus</button>
+    <button data-action="auto_toggle" id="remoteAuto" aria-pressed="false">Auto</button>
+    <button data-action="wpm_down">WPM −</button>
+    <button data-action="wpm_up">WPM +</button>
+    <button data-action="read_all" id="remoteReadAll" aria-pressed="false">Read all</button>
+  </div>
+  <div class="remote-width-row" role="group" aria-label="Column width">
+    <button type="button" data-action="width_lens" data-remote-width="lens" aria-pressed="false">Lens</button>
+    <button type="button" data-action="width_studio" data-remote-width="studio" aria-pressed="false">Studio</button>
+    <button type="button" data-action="width_wide" data-remote-width="wide" aria-pressed="true">Wide</button>
+    <span id="remoteWpmVal" class="muted-sm" style="margin-left:auto;font-family:var(--mono)">150 WPM</span>
   </div>
   <p>Loads at top · Keeps mic state</p>
 </section>
@@ -981,6 +1138,16 @@ kbd{
     <button type="button" data-lan-action="vertical" id="lanVertical" aria-pressed="false">Flip</button>
     <button type="button" data-lan-action="size_down">A−</button>
     <button type="button" data-lan-action="size_up">A+</button>
+    <button type="button" data-lan-action="auto_toggle" id="lanAuto" aria-pressed="false">Auto</button>
+    <button type="button" data-lan-action="wpm_down">WPM −</button>
+    <button type="button" data-lan-action="wpm_up">WPM +</button>
+    <button type="button" data-lan-action="read_all" id="lanReadAll" aria-pressed="false">Read all</button>
+  </div>
+  <div class="lan-width-row" role="group" aria-label="Column width">
+    <button type="button" data-lan-action="width_lens" data-lan-width="lens" aria-pressed="false">Lens</button>
+    <button type="button" data-lan-action="width_studio" data-lan-width="studio" aria-pressed="false">Studio</button>
+    <button type="button" data-lan-action="width_wide" data-lan-width="wide" aria-pressed="true">Wide</button>
+    <span id="lanWpmVal">150</span>
   </div>
   <details id="lanEditor">
     <summary>Script editor</summary>

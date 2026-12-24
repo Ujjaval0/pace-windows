@@ -27,12 +27,71 @@ let pos = 0
 let words = []
 let wordNode = []
 let nodeFirstWord = []
+let nodeCharRange = []
+let spokenWordTotal = 0
 let nodes = []
 let lines = []
 let line = 0
 let cursorWordPos = 0
 let confirmedWordPos = 0
 let missCount = 0
+
+let activeScriptId = safeGetStorage('paceActiveScriptId') || ''
+let activeScriptTitle = safeGetStorage('paceActiveScriptTitle') || ''
+let activeScriptFolder = safeGetStorage('paceActiveScriptFolder') || ''
+let libScripts = []
+let libAvailable = true
+let libPendingDeleteId = ''
+let targetMin = readNonNegFloat('paceTargetMin', 0, 120, 0)
+let takeTimerStartedAt = 0
+let takeTimerElapsedMs = 0
+let takeTimerInterval = null
+let rollingPaceSamples = []
+let paceLastPartialWords = 0
+
+function readNonNegFloat(key, min, max, fallback) {
+  const raw = safeGetStorage(key)
+  if (raw === null || String(raw).trim() === '') return fallback
+  const v = Number(raw)
+  if (!Number.isFinite(v)) return fallback
+  return Math.max(min, Math.min(max, v))
+}
+
+function cleanPastedText(raw) {
+  return String(raw || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+}
+
+const SPEAKER_RE = /^(\s*)([A-Z][A-Z0-9 _-]{1,22}:)(?=\s|$)/
+const DIVIDER_RE = /^(?:-{3,}|\*{3,})$/
+const CUE_TOKEN_RE = /\[[^\]\n]{1,60}\]|\*\*([^*\n]+?)\*\*(\S*)|\S+/g
+
+function countSpokenWords(text) {
+  let count = 0
+  for (const rawLine of String(text || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const trimmed = rawLine.trim()
+    if (!trimmed || DIVIDER_RE.test(trimmed)) continue
+    const withoutSpeaker = rawLine.replace(SPEAKER_RE, '')
+    const withoutCues = withoutSpeaker.replace(/\[[^\]\n]{1,60}\]/g, ' ')
+    const withoutBold = withoutCues.replace(/\*\*/g, '')
+    const toks = withoutBold.match(/\S+/g) || []
+    for (const tok of toks) {
+      if (/[a-zA-Z0-9]/.test(tok)) count++
+    }
+  }
+  return count
+}
+
+function bytesToBase64(bytes) {
+  let bin = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(bin)
+}
 
 let paused = false
 let session = null
@@ -188,6 +247,7 @@ function applyWidth(w) {
     btn.setAttribute('aria-pressed', String(btn.dataset.width === key))
   }
   if (nodes.length) requestAnimationFrame(layout)
+  publish()
 }
 
 function applyReadAll(on, silent = false) {
@@ -205,15 +265,154 @@ function applyReadAll(on, silent = false) {
   if (!silent) note(readAllMode ? 'Read all · Full script lit' : 'Focus line mode')
 }
 
+function formatClockShort(totalSec) {
+  const s = Math.max(0, Math.round(totalSec))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return `${m}:${String(r).padStart(2, '0')}`
+}
+
+function setTargetDuration(minutes) {
+  targetMin = Math.max(0, Math.min(120, Number.isFinite(Number(minutes)) ? Number(minutes) : 0))
+  safeSetStorage('paceTargetMin', targetMin)
+  if ($('targetDuration')) $('targetDuration').value = String(targetMin)
+  if ($('targetDurVal')) {
+    $('targetDurVal').textContent = targetMin > 0 ? formatClockShort(targetMin * 60) : 'Off'
+  }
+  updateEditorStats()
+  updateTakeClock()
+}
+
 function updateEditorStats() {
   const el = $('editorStats')
   if (!el || !area) return
-  const count = (area.value.trim().match(/\S+/g) || []).length
+  const count = countSpokenWords(area.value)
   if (!count) { el.textContent = '0 words'; return }
   const secs = Math.max(1, Math.round((count / wpm) * 60))
-  const m = Math.floor(secs / 60)
-  const s = secs % 60
-  el.textContent = `${count} word${count === 1 ? '' : 's'} · ~${m}:${String(s).padStart(2, '0')}`
+  let text = `${count} word${count === 1 ? '' : 's'} · ~${formatClockShort(secs)}`
+  if (targetMin > 0) {
+    const diff = secs - Math.round(targetMin * 60)
+    if (diff > 0) text += ` (+${formatClockShort(diff)} over)`
+    else if (diff < 0) text += ` (${formatClockShort(-diff)} under)`
+    else text += ' (on target)'
+  }
+  el.textContent = text
+}
+
+function resetTakeTimer() {
+  takeTimerElapsedMs = 0
+  takeTimerStartedAt = (session && !paused) || autoRaf !== null ? Date.now() : 0
+  rollingPaceSamples = []
+  paceLastPartialWords = 0
+  updateTakeClock()
+}
+
+function syncTakeTimerState() {
+  const running = Boolean((session && !paused) || autoRaf !== null)
+  const now = Date.now()
+  if (running) {
+    if (!takeTimerStartedAt) takeTimerStartedAt = now
+    if (takeTimerInterval === null) {
+      takeTimerInterval = setInterval(updateTakeClock, 500)
+    }
+  } else {
+    if (takeTimerStartedAt) {
+      takeTimerElapsedMs += Math.max(0, now - takeTimerStartedAt)
+      takeTimerStartedAt = 0
+    }
+    if (takeTimerInterval !== null) {
+      clearInterval(takeTimerInterval)
+      takeTimerInterval = null
+    }
+  }
+  updateTakeClock()
+}
+
+function recordPaceSpeech(text, isFinal, now = Date.now()) {
+  const wc = countTakeWords(text)
+  const delta = isFinal ? Math.max(0, wc - paceLastPartialWords) : Math.max(0, wc - paceLastPartialWords)
+  if (delta > 0) {
+    rollingPaceSamples.push({ ts: now, words: delta })
+  }
+  paceLastPartialWords = isFinal ? 0 : wc
+  const cutoff = now - 15000
+  while (rollingPaceSamples.length && rollingPaceSamples[0].ts < cutoff) {
+    rollingPaceSamples.shift()
+  }
+}
+
+function computeRollingWpm(now = Date.now()) {
+  const cutoff = now - 15000
+  while (rollingPaceSamples.length && rollingPaceSamples[0].ts < cutoff) {
+    rollingPaceSamples.shift()
+  }
+  if (!rollingPaceSamples.length) return 0
+  const sumWords = rollingPaceSamples.reduce((acc, s) => acc + s.words, 0)
+  const spanMs = Math.max(3000, Math.min(15000, now - rollingPaceSamples[0].ts))
+  return Math.round((sumWords / (spanMs / 1000)) * 60)
+}
+
+function remainingSpokenWords() {
+  if (!nodes.length) return 0
+  let rem = 0
+  for (let i = pos; i < nodes.length; i++) {
+    if (/[a-zA-Z0-9]/.test(nodes[i].textContent || '')) rem++
+  }
+  return rem
+}
+
+function updateTakeClock() {
+  const clockEl = $('takeClock')
+  const badgeEl = $('paceBadge')
+  if (!clockEl || !badgeEl) return
+  const now = Date.now()
+  const running = Boolean((session && !paused) || autoRaf !== null)
+  const elapsedMs = takeTimerElapsedMs + (takeTimerStartedAt ? Math.max(0, now - takeTimerStartedAt) : 0)
+  const hasActivity = running || elapsedMs > 0 || targetMin > 0
+  if (!hasActivity || !nodes.length) {
+    clockEl.hidden = true
+    badgeEl.hidden = true
+    return
+  }
+
+  const elapsedSec = elapsedMs / 1000
+  const rolling = session && !paused ? computeRollingWpm(now) : (autoRaf !== null ? wpm : 0)
+  const estRate = rolling >= 30 && rolling <= 350 ? rolling : wpm
+  const remWords = remainingSpokenWords()
+  const remSec = estRate > 0 ? Math.round((remWords / estRate) * 60) : 0
+
+  if (targetMin > 0) {
+    const targetSec = Math.round(targetMin * 60)
+    const diff = Math.round(elapsedSec) - targetSec
+    clockEl.textContent = diff > 0
+      ? `${formatClockShort(elapsedSec)} · +${formatClockShort(diff)} over`
+      : `${formatClockShort(elapsedSec)} · ${formatClockShort(-diff)} left`
+  } else {
+    clockEl.textContent = `${formatClockShort(elapsedSec)} · ~${formatClockShort(remSec)} left`
+  }
+  clockEl.hidden = false
+
+  if (running && ((session && !paused && elapsedSec >= 3 && rolling > 0) || autoRaf !== null)) {
+    let refWpm = wpm
+    if (targetMin > 0 && remWords > 0) {
+      const targetRemSec = targetMin * 60 - elapsedSec
+      if (targetRemSec > 5) refWpm = Math.max(80, Math.min(260, (remWords / targetRemSec) * 60))
+    }
+    const diffRatio = (rolling - refWpm) / Math.max(1, refWpm)
+    if (diffRatio > 0.18) {
+      badgeEl.textContent = `Too fast · ${rolling}`
+      badgeEl.className = 'pace-badge fast'
+    } else if (diffRatio < -0.18) {
+      badgeEl.textContent = `Slow · ${rolling}`
+      badgeEl.className = 'pace-badge slow'
+    } else {
+      badgeEl.textContent = `On pace · ${rolling}`
+      badgeEl.className = 'pace-badge good'
+    }
+    badgeEl.hidden = false
+  } else {
+    badgeEl.hidden = true
+  }
 }
 
 function stopAutoScroll(keepVoicePause = false) {
@@ -288,7 +487,8 @@ function startAutoScroll(resumeExact = false) {
         pos = lines[line].i
         const end = lines[line + 1]?.i ?? nodes.length
         for (let i = 0; i < nodes.length; i++) {
-          const cls = i < lines[line].i ? 'past' : i < end ? 'current' : ''
+          const base = i < lines[line].i ? 'past' : i < end ? 'current' : ''
+          const cls = nodes[i].dataset.emph ? (base ? 'emph ' + base : 'emph') : base
           if (nodes[i].className !== cls) nodes[i].className = cls
         }
         $('bar').style.width = (100 * (pos + 1) / nodes.length) + '%'
@@ -317,6 +517,8 @@ function setWpm(next) {
   if ($('wpmSlider')) $('wpmSlider').value = String(wpm)
   if ($('wpmVal')) $('wpmVal').textContent = wpm + ' WPM'
   updateEditorStats()
+  updateTakeClock()
+  publish()
 }
 
 
@@ -1182,28 +1384,96 @@ function render() {
   copy.replaceChildren()
   words = []
   wordNode = []
+  nodeCharRange = []
+  spokenWordTotal = 0
   nodes = []
   paragraphs = []
   let boundary = true
   const hasBlankLines = /\n\s*\n/.test(script)
-  for (const [i, paragraph] of script.split(/\n/).entries()) {
+  const rawLines = script.split('\n')
+  let lineOffset = 0
+  for (const [i, rawLine] of rawLines.entries()) {
+    const lineStart = lineOffset
+    lineOffset += rawLine.length + 1
     if (i) copy.append(document.createElement('br'))
-    if (!paragraph.trim()) { boundary = true; continue }
-    if (boundary || !hasBlankLines) paragraphs.push(nodes.length)
-    boundary = false
-    for (const token of paragraph.match(/\S+/g) || []) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) { boundary = true; continue }
+    if (DIVIDER_RE.test(trimmed)) {
+      const hr = document.createElement('hr')
+      hr.className = 'script-divider'
+      hr.setAttribute('aria-hidden', 'true')
+      copy.append(hr)
+      boundary = true
+      continue
+    }
+    let contentStart = 0
+    const spMatch = SPEAKER_RE.exec(rawLine)
+    if (spMatch) {
+      const badge = document.createElement('span')
+      badge.className = 'speaker'
+      badge.textContent = spMatch[2]
+      copy.append(badge, ' ')
+      contentStart = spMatch[0].length
+    }
+    const lineFirstNode = nodes.length
+    let addedWordOnLine = false
+    const rest = rawLine.slice(contentStart)
+    CUE_TOKEN_RE.lastIndex = 0
+    let m
+    while ((m = CUE_TOKEN_RE.exec(rest)) !== null) {
+      const token = m[0]
+      const absStart = lineStart + contentStart + m.index
+      if (token.startsWith('[') && token.endsWith(']')) {
+        const cue = document.createElement('span')
+        cue.className = 'cue'
+        cue.textContent = token
+        copy.append(cue, ' ')
+        continue
+      }
+      if (m[1] !== undefined) {
+        const inner = m[1]
+        const trail = m[2] || ''
+        const innerParts = Array.from(inner.matchAll(/\S+/g))
+        innerParts.forEach((pm, pIdx) => {
+          const wordText = pIdx === innerParts.length - 1 ? pm[0] + trail : pm[0]
+          const tokStart = pIdx === 0 ? absStart : absStart + 2 + pm.index
+          const tokEnd = pIdx === innerParts.length - 1 ? absStart + token.length : absStart + 2 + pm.index + pm[0].length
+          const nodeIdx = nodes.length
+          const span = document.createElement('span')
+          span.textContent = wordText
+          span.dataset.i = nodeIdx
+          span.dataset.emph = '1'
+          span.className = 'emph'
+          copy.append(span, ' ')
+          nodes.push(span)
+          nodeCharRange.push([tokStart, tokEnd])
+          if (/[a-zA-Z0-9]/.test(wordText)) spokenWordTotal++
+          addedWordOnLine = true
+          for (const w of normalizeWord(wordText)) {
+            words.push(w)
+            wordNode.push(nodeIdx)
+          }
+        })
+        continue
+      }
       const nodeIdx = nodes.length
       const span = document.createElement('span')
       span.textContent = token
       span.dataset.i = nodeIdx
       copy.append(span, ' ')
       nodes.push(span)
-      const expanded = normalizeWord(token)
-      for (const w of expanded) {
+      nodeCharRange.push([absStart, absStart + token.length])
+      if (/[a-zA-Z0-9]/.test(token)) spokenWordTotal++
+      addedWordOnLine = true
+      for (const w of normalizeWord(token)) {
         words.push(w)
         wordNode.push(nodeIdx)
       }
     }
+    if (addedWordOnLine && (boundary || !hasBlankLines)) {
+      paragraphs.push(lineFirstNode)
+    }
+    if (addedWordOnLine) boundary = false
   }
   buildNodeWordMap()
   pos = 0
@@ -1242,10 +1512,12 @@ function show(matched = false, fromAligner = false, deferPublish = false) {
   const end = lines[line + 1]?.i ?? nodes.length
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i]
-    const cls = i < lines[line].i ? 'past' : i < end ? (matched && i === pos ? 'matched current' : 'current') : ''
+    const base = i < lines[line].i ? 'past' : i < end ? (matched && i === pos ? 'matched current' : 'current') : ''
+    const cls = node.dataset.emph ? (base ? 'emph ' + base : 'emph') : base
     if (node.className !== cls) node.className = cls
   }
   $('bar').style.width = (100 * (pos + 1) / nodes.length) + '%'
+  updateTakeClock()
   if (!inAutoTick && autoRaf !== null) {
     autoScrollPos = readAllMode ? stage.scrollTop : (lines[line]?.y ?? 0)
   }
@@ -1276,6 +1548,7 @@ function status() {
   main.classList.toggle('auto-on', autoOn)
   $('start').hidden = !!session
   $('stop').hidden = !session
+  syncTakeTimerState()
 }
 
 function resetRecognizer() {
@@ -1303,7 +1576,10 @@ function command(action, n = 1, unit = 'line') {
       if (readAllMode) stage.scrollTop = action === 'restart' ? 0 : stage.scrollHeight
       show()
     }
-    if (action === 'restart') resetRecognizer()
+    if (action === 'restart') {
+      resetRecognizer()
+      resetTakeTimer()
+    }
     message = action === 'restart' ? 'Back to start' : 'Last line'
   } else {
     const delta = action === 'up' ? -n : n
@@ -1534,10 +1810,11 @@ function propose(raw) {
   const range = editRange(which, unit)
   if (!range) { note('No ' + (which || 'current') + ' ' + unit); return true }
   const [first, end] = range
-  const tokens = Array.from(script.matchAll(/\S+/g))
-  if (!tokens[first] || !tokens[end - 1]) return true
-  const from = tokens[first].index
-  const to = tokens[end - 1].index + tokens[end - 1][0].length
+  const startRange = nodeCharRange[first]
+  const endRange = nodeCharRange[end - 1]
+  if (!startRange || !endRange) return true
+  const from = startRange[0]
+  const to = endRange[1]
   const original = script.slice(from, to)
   let insert = ''
   if (replace) {
@@ -1720,6 +1997,7 @@ function transcript(text, final) {
   const openDialog = document.querySelector('dialog[open]')
   if (openDialog && openDialog !== review) return
   if (recActive) recordTakeTranscript(text, !!final)
+  if (!paused && String(text || '').trim()) recordPaceSpeech(text, !!final)
   if (!previous && Date.now() > expires) carry = ''
   const full = (carry + ' ' + String(text || '')).trim()
   const pieces = splitWakePieces(full)
@@ -1986,14 +2264,23 @@ async function start() {
 
 /* ---------- Reader Orientation & Controls ---------- */
 
-function useScript(value) {
+function useScript(value, meta = null) {
   historyStack.length = 0
   $('undo').hidden = true
   script = value
   scriptVersion++
   safeSetStorage('paceScript', script)
+  if (meta) {
+    activeScriptId = meta.id || ''
+    activeScriptTitle = meta.title || ''
+    activeScriptFolder = meta.folder || ''
+    safeSetStorage('paceActiveScriptId', activeScriptId)
+    safeSetStorage('paceActiveScriptTitle', activeScriptTitle)
+    safeSetStorage('paceActiveScriptFolder', activeScriptFolder)
+  }
   resetTranscriptState()
   resetRecognizer()
+  resetTakeTimer()
   render()
   sendHotwords()
 }
@@ -2080,6 +2367,29 @@ function applyControlAction(action, value) {
     case 'para_down':
       command('down', 1, 'paragraph')
       return { ok: true }
+    case 'read_all':
+      applyReadAll(!readAllMode)
+      return { ok: true }
+    case 'auto_toggle':
+      toggleAutoScroll()
+      return { ok: true }
+    case 'wpm_up':
+      setWpm(wpm + 10)
+      note(`Speed · ${wpm} WPM`)
+      return { ok: true }
+    case 'wpm_down':
+      setWpm(wpm - 10)
+      note(`Speed · ${wpm} WPM`)
+      return { ok: true }
+    case 'width_lens':
+      applyWidth('lens')
+      return { ok: true }
+    case 'width_studio':
+      applyWidth('studio')
+      return { ok: true }
+    case 'width_wide':
+      applyWidth('wide')
+      return { ok: true }
     case 'up':
     case 'down':
     case 'restart':
@@ -2111,6 +2421,9 @@ function publish(forceFull = false) {
     edit: pending ? [$('question').textContent, $('original').textContent, $('replacement').textContent] : null,
     dialogOpen: !!document.querySelector('dialog[open]'),
     readAll: readAllMode,
+    autoOn: autoRaf !== null,
+    wpm,
+    width: currentWidth,
   }
   if (includeScript) {
     payload.script = script
@@ -2682,12 +2995,443 @@ function initCalibrationUI() {
   }
 }
 
+/* ---------- Local Script Library & Import/Export ---------- */
+
+function formatRelativeTime(ms) {
+  const diff = Math.max(0, Date.now() - Number(ms || 0))
+  const sec = Math.floor(diff / 1000)
+  if (sec < 60) return 'just now'
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `${min}m ago`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `${hr}h ago`
+  const days = Math.floor(hr / 24)
+  if (days < 7) return `${days}d ago`
+  try { return new Date(Number(ms)).toLocaleDateString() } catch { return '' }
+}
+
+function switchEditorTab(tab) {
+  const isLib = tab === 'library'
+  if ($('editorTabWrite')) $('editorTabWrite').setAttribute('aria-selected', String(!isLib))
+  if ($('editorTabLib')) $('editorTabLib').setAttribute('aria-selected', String(isLib))
+  if ($('editorWritePane')) $('editorWritePane').hidden = isLib
+  if ($('editorLibPane')) $('editorLibPane').hidden = !isLib
+  if ($('clear')) $('clear').hidden = isLib
+  if ($('save')) $('save').hidden = isLib
+  if (isLib) loadLibrary()
+}
+
+function setLibNotice(msg) {
+  const el = $('libNotice')
+  if (!el) return
+  el.textContent = msg || ''
+  el.hidden = !msg
+}
+
+async function apiJson(url, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {})
+  if (opts.body !== undefined && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json'
+  }
+  const res = await fetch(url, {
+    ...opts,
+    headers,
+    cache: 'no-store',
+  })
+  let data = null
+  try { data = await res.json() } catch {}
+  if (!res.ok) {
+    throw new Error(data?.error || `Request failed (${res.status})`)
+  }
+  return data
+}
+
+function populateFolderFilter() {
+  const sel = $('libFolderFilter')
+  if (!sel) return
+  const prev = sel.value
+  const folders = Array.from(new Set(libScripts.map(s => (s.folder || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b))
+  sel.replaceChildren()
+  const allOpt = document.createElement('option')
+  allOpt.value = ''
+  allOpt.textContent = 'All folders'
+  sel.append(allOpt)
+  for (const folder of folders) {
+    const opt = document.createElement('option')
+    opt.value = folder
+    opt.textContent = folder
+    sel.append(opt)
+  }
+  sel.value = folders.includes(prev) ? prev : ''
+}
+
+function renderLibrary() {
+  const list = $('libList')
+  const empty = $('libEmpty')
+  if (!list || !empty) return
+  const q = ($('libSearch')?.value || '').trim().toLowerCase()
+  const folder = ($('libFolderFilter')?.value || '').trim()
+  const filtered = libScripts.filter(s => {
+    if (folder && (s.folder || '').trim() !== folder) return false
+    if (!q) return true
+    const hay = `${s.title || ''} ${s.folder || ''} ${(s.tags || []).join(' ')}`.toLowerCase()
+    return hay.includes(q)
+  })
+  list.replaceChildren()
+  empty.hidden = filtered.length > 0
+  if (!filtered.length) {
+    empty.textContent = libScripts.length
+      ? 'No scripts match your search.'
+      : (libAvailable ? 'No saved scripts yet. Save one from the Write tab.' : 'Library unavailable in this session.')
+    return
+  }
+  for (const item of filtered) {
+    const li = document.createElement('li')
+    li.className = 'lib-item' + (item.id === activeScriptId ? ' active' : '')
+
+    const head = document.createElement('div')
+    head.className = 'lib-item-head'
+    const titleEl = document.createElement('span')
+    titleEl.className = 'lib-item-title'
+    titleEl.textContent = item.title || 'Untitled script'
+    head.append(titleEl)
+
+    const meta = document.createElement('div')
+    meta.className = 'lib-item-meta'
+    if (item.folder) {
+      const fb = document.createElement('span')
+      fb.className = 'lib-folder-badge'
+      fb.textContent = item.folder
+      meta.append(fb)
+    }
+    const wc = Number(item.wordCount) || 0
+    const secs = wc ? Math.max(1, Math.round((wc / wpm) * 60)) : 0
+    const statsSpan = document.createElement('span')
+    statsSpan.textContent = `${wc} word${wc === 1 ? '' : 's'} · ~${formatClockShort(secs)} · ${formatRelativeTime(item.updatedAt)}`
+    meta.append(statsSpan)
+
+    const actions = document.createElement('div')
+    actions.className = 'lib-item-actions'
+
+    const openBtn = document.createElement('button')
+    openBtn.type = 'button'
+    openBtn.className = 'small'
+    openBtn.textContent = 'Open'
+    openBtn.onclick = () => openLibraryScript(item.id)
+
+    const dupBtn = document.createElement('button')
+    dupBtn.type = 'button'
+    dupBtn.className = 'small'
+    dupBtn.textContent = 'Duplicate'
+    dupBtn.onclick = () => duplicateLibraryScript(item.id)
+
+    actions.append(openBtn, dupBtn)
+
+    if (libPendingDeleteId === item.id) {
+      const confirmBtn = document.createElement('button')
+      confirmBtn.type = 'button'
+      confirmBtn.className = 'small danger'
+      confirmBtn.textContent = 'Confirm delete'
+      confirmBtn.onclick = () => deleteLibraryScript(item.id)
+      const cancelBtn = document.createElement('button')
+      cancelBtn.type = 'button'
+      cancelBtn.className = 'small'
+      cancelBtn.textContent = 'Cancel'
+      cancelBtn.onclick = () => { libPendingDeleteId = ''; renderLibrary() }
+      actions.append(confirmBtn, cancelBtn)
+    } else {
+      const delBtn = document.createElement('button')
+      delBtn.type = 'button'
+      delBtn.className = 'small danger'
+      delBtn.textContent = 'Delete'
+      delBtn.onclick = () => { libPendingDeleteId = item.id; renderLibrary() }
+      actions.append(delBtn)
+    }
+
+    li.append(head, meta, actions)
+    list.append(li)
+  }
+}
+
+async function loadLibrary() {
+  if (CONFIG.mode === 'lan') return
+  try {
+    const data = await apiJson('/api/scripts')
+    libScripts = Array.isArray(data?.scripts) ? data.scripts : []
+    libAvailable = true
+    setLibNotice('')
+  } catch (err) {
+    libAvailable = false
+    setLibNotice('Local library unavailable · ' + (err?.message || 'offline'))
+  }
+  populateFolderFilter()
+  renderLibrary()
+}
+
+function defaultTitleFromBody(body) {
+  const first = String(body || '').split('\n').map(l => l.trim()).find(l => l && !DIVIDER_RE.test(l)) || 'Untitled script'
+  return first.replace(SPEAKER_RE, '').replace(/\[[^\]\n]{1,60}\]/g, '').replace(/\*\*/g, '').trim().slice(0, 60) || 'Untitled script'
+}
+
+async function saveCurrentToLibrary() {
+  const body = cleanPastedText(area?.value || '').trim()
+  if (!body) { note('Paste a script first'); return }
+  const title = ($('scriptTitle')?.value || '').trim() || defaultTitleFromBody(body)
+  const folder = ($('scriptFolder')?.value || '').trim()
+  const payload = { title, folder, tags: [], body }
+  try {
+    let saved
+    if (activeScriptId && libScripts.some(s => s.id === activeScriptId)) {
+      saved = await apiJson('/api/scripts/' + encodeURIComponent(activeScriptId), {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      })
+    } else if (activeScriptId) {
+      try {
+        saved = await apiJson('/api/scripts/' + encodeURIComponent(activeScriptId), {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        })
+      } catch (putErr) {
+        if (/404|not found/i.test(String(putErr?.message || ''))) {
+          saved = await apiJson('/api/scripts', { method: 'POST', body: JSON.stringify(payload) })
+        } else {
+          throw putErr
+        }
+      }
+    } else {
+      saved = await apiJson('/api/scripts', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+    }
+    const rec = saved?.script || saved
+    if (rec?.id) {
+      activeScriptId = rec.id
+      activeScriptTitle = rec.title || title
+      activeScriptFolder = rec.folder || folder
+      safeSetStorage('paceActiveScriptId', activeScriptId)
+      safeSetStorage('paceActiveScriptTitle', activeScriptTitle)
+      safeSetStorage('paceActiveScriptFolder', activeScriptFolder)
+      if ($('scriptTitle')) $('scriptTitle').value = activeScriptTitle
+      if ($('scriptFolder')) $('scriptFolder').value = activeScriptFolder
+    }
+    await loadLibrary()
+    note('Saved to library')
+  } catch (err) {
+    note('Could not save · ' + (err?.message || 'library unavailable'))
+  }
+}
+
+async function openLibraryScript(id) {
+  try {
+    const data = await apiJson('/api/scripts/' + encodeURIComponent(id))
+    const rec = data?.script || data
+    if (!rec?.body && rec?.body !== '') return
+    activeScriptId = rec.id || id
+    activeScriptTitle = rec.title || ''
+    activeScriptFolder = rec.folder || ''
+    safeSetStorage('paceActiveScriptId', activeScriptId)
+    safeSetStorage('paceActiveScriptTitle', activeScriptTitle)
+    safeSetStorage('paceActiveScriptFolder', activeScriptFolder)
+    if ($('scriptTitle')) $('scriptTitle').value = activeScriptTitle
+    if ($('scriptFolder')) $('scriptFolder').value = activeScriptFolder
+    if (area) area.value = rec.body
+    updateEditorStats()
+    switchEditorTab('write')
+    note(`Opened “${activeScriptTitle || 'Untitled'}”`)
+  } catch (err) {
+    note('Could not open script · ' + (err?.message || 'error'))
+  }
+}
+
+async function duplicateLibraryScript(id) {
+  try {
+    const data = await apiJson('/api/scripts/' + encodeURIComponent(id))
+    const rec = data?.script || data
+    if (!rec) return
+    const copyTitle = ((rec.title || 'Untitled') + ' (copy)').slice(0, 120)
+    await apiJson('/api/scripts', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: copyTitle,
+        folder: rec.folder || '',
+        tags: Array.isArray(rec.tags) ? rec.tags : [],
+        body: rec.body || '',
+      }),
+    })
+    await loadLibrary()
+    note('Duplicated script')
+  } catch (err) {
+    note('Could not duplicate · ' + (err?.message || 'error'))
+  }
+}
+
+async function deleteLibraryScript(id) {
+  try {
+    await apiJson('/api/scripts/' + encodeURIComponent(id), { method: 'DELETE' })
+    if (activeScriptId === id) {
+      activeScriptId = ''
+      safeSetStorage('paceActiveScriptId', '')
+    }
+    libPendingDeleteId = ''
+    await loadLibrary()
+    note('Deleted from library')
+  } catch (err) {
+    libPendingDeleteId = ''
+    note('Could not delete · ' + (err?.message || 'error'))
+  }
+}
+
+async function importScriptFile(file, loadDirectlyToStage = false) {
+  if (!file) return
+  const name = String(file.name || 'script.txt')
+  if (!/\.(txt|md|srt|docx)$/i.test(name)) {
+    note('Supported formats: .txt, .md, .srt, .docx')
+    return
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    note('File too large (max 2 MB)')
+    return
+  }
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer())
+    const contentBase64 = bytesToBase64(buf)
+    const data = await apiJson('/api/scripts/import', {
+      method: 'POST',
+      body: JSON.stringify({ filename: name, contentBase64 }),
+    })
+    const title = data?.title || name.replace(/\.[^.]+$/, '')
+    const body = cleanPastedText(data?.body || '').trim()
+    if (!body) { note('Imported file is empty'); return }
+    activeScriptId = ''
+    safeSetStorage('paceActiveScriptId', '')
+    activeScriptTitle = title
+    safeSetStorage('paceActiveScriptTitle', title)
+    if ($('scriptTitle')) $('scriptTitle').value = title
+    if ($('scriptFolder')) $('scriptFolder').value = activeScriptFolder
+    if (area) area.value = body
+    updateEditorStats()
+    if (loadDirectlyToStage) {
+      useScript(body, { id: '', title, folder: activeScriptFolder })
+    } else {
+      switchEditorTab('write')
+    }
+    note(`Imported “${title}”`)
+  } catch (err) {
+    // Graceful local fallback for plain text / markdown if API is unavailable.
+    if (/\.(txt|md)$/i.test(name)) {
+      try {
+        const body = cleanPastedText(await file.text()).trim()
+        const title = name.replace(/\.[^.]+$/, '')
+        if (!body) { note('Imported file is empty'); return }
+        if ($('scriptTitle')) $('scriptTitle').value = title
+        if (area) area.value = body
+        updateEditorStats()
+        if (loadDirectlyToStage) useScript(body, { id: '', title, folder: activeScriptFolder })
+        else switchEditorTab('write')
+        note(`Imported “${title}”`)
+        return
+      } catch {}
+    }
+    note('Import failed · ' + (err?.message || 'unsupported file'))
+  }
+}
+
+function exportCurrentScript() {
+  const body = cleanPastedText(area?.value || script).trim()
+  if (!body) { note('Nothing to export'); return }
+  const title = ($('scriptTitle')?.value || activeScriptTitle || 'pace-script').trim()
+  const safeName = title.toLowerCase().replace(/[^a-z0-9-_]+/g, '-').replace(/^-+|-+$/g, '') || 'pace-script'
+  const ext = /(^|\n)(?:#|\*\*|---|\[)/.test(body) ? 'md' : 'txt'
+  const blob = new Blob([body], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${safeName}.${ext}`
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => { try { URL.revokeObjectURL(url) } catch {} }, 1000)
+  note(`Exported ${safeName}.${ext}`)
+}
+
+function bindDropZone(el, loadDirectlyToStage) {
+  if (!el) return
+  el.addEventListener('dragover', e => {
+    if (!e.dataTransfer?.types?.includes('Files')) return
+    e.preventDefault()
+    el.classList.add('drop-active')
+  })
+  el.addEventListener('dragleave', e => {
+    if (!el.contains(e.relatedTarget)) el.classList.remove('drop-active')
+  })
+  el.addEventListener('drop', e => {
+    el.classList.remove('drop-active')
+    const file = e.dataTransfer?.files?.[0]
+    if (!file) return
+    e.preventDefault()
+    importScriptFile(file, loadDirectlyToStage)
+  })
+}
+
+function initScriptLibrary() {
+  if ($('editorTabWrite')) $('editorTabWrite').onclick = () => switchEditorTab('write')
+  if ($('editorTabLib')) $('editorTabLib').onclick = () => switchEditorTab('library')
+  if ($('saveToLib')) $('saveToLib').onclick = saveCurrentToLibrary
+  if ($('importScriptBtn') && $('importFileInput')) {
+    $('importScriptBtn').onclick = () => $('importFileInput').click()
+    $('importFileInput').onchange = e => {
+      const file = e.target.files?.[0]
+      e.target.value = ''
+      if (file) importScriptFile(file, false)
+    }
+  }
+  if ($('exportScriptBtn')) $('exportScriptBtn').onclick = exportCurrentScript
+  if ($('libSearch')) $('libSearch').oninput = renderLibrary
+  if ($('libFolderFilter')) $('libFolderFilter').onchange = renderLibrary
+  if ($('libNewBtn')) {
+    $('libNewBtn').onclick = () => {
+      activeScriptId = ''
+      activeScriptTitle = ''
+      activeScriptFolder = ''
+      safeSetStorage('paceActiveScriptId', '')
+      safeSetStorage('paceActiveScriptTitle', '')
+      safeSetStorage('paceActiveScriptFolder', '')
+      if ($('scriptTitle')) $('scriptTitle').value = ''
+      if ($('scriptFolder')) $('scriptFolder').value = ''
+      if (area) area.value = ''
+      updateEditorStats()
+      switchEditorTab('write')
+      area?.focus()
+    }
+  }
+  if (area) {
+    area.addEventListener('paste', e => {
+      const txt = e.clipboardData?.getData('text/plain')
+      if (!txt) return
+      const cleaned = cleanPastedText(txt)
+      if (cleaned === txt) return
+      e.preventDefault()
+      const startIdx = area.selectionStart ?? area.value.length
+      const endIdx = area.selectionEnd ?? startIdx
+      area.setRangeText(cleaned, startIdx, endIdx, 'end')
+      updateEditorStats()
+    })
+  }
+  bindDropZone($('editor'), false)
+  bindDropZone(stage, true)
+}
+
 function setupReader() {
   initAudioSettings()
   initCalibrationUI()
+  initScriptLibrary()
   loadAliasesFromServer()
   applyTheme(currentTheme)
   applyWidth(currentWidth)
+  setTargetDuration(targetMin)
+  if ($('targetDuration')) $('targetDuration').oninput = e => setTargetDuration(Number(e.target.value))
   applyEyeline(eyelinePct)
   applyOpacity(overlayOpacity, false)
   applyCamLayout(camLayout, true)
@@ -2732,12 +3476,26 @@ function setupReader() {
   $('help').onclick = () => { populateMicDevices(); $('guide').showModal(); publish() }
   $('close').onclick = () => { $('guide').close(); publish() }
   $('guide').onclose = () => publish()
-  $('edit').onclick = () => { area.value = script; updateEditorStats(); $('editor').showModal(); area.select(); publish() }
+  $('edit').onclick = () => {
+    area.value = script
+    if ($('scriptTitle')) $('scriptTitle').value = activeScriptTitle
+    if ($('scriptFolder')) $('scriptFolder').value = activeScriptFolder
+    switchEditorTab('write')
+    updateEditorStats()
+    $('editor').showModal()
+    area.select()
+    publish()
+  }
   $('cancel').onclick = () => { $('editor').close(); publish() }
   $('editor').onclose = () => publish()
-  $('clear').onclick = () => { area.value = ''; area.focus() }
+  $('clear').onclick = () => { area.value = ''; area.focus(); updateEditorStats() }
   $('save').onclick = () => {
-    useScript(area.value.trim() || demo)
+    const cleaned = cleanPastedText(area.value).trim() || demo
+    useScript(cleaned, {
+      id: activeScriptId,
+      title: ($('scriptTitle')?.value || '').trim(),
+      folder: ($('scriptFolder')?.value || '').trim(),
+    })
     $('editor').close()
     publish()
   }
@@ -2833,7 +3591,7 @@ function setupReader() {
       if (e.key === 'Escape') { e.preventDefault(); cancelCountdown() }
       return
     }
-    if ($('editor').open && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    if ($('editor').open && !$('editorWritePane')?.hidden && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault()
       $('save').click()
       return
@@ -2931,6 +3689,10 @@ function setupReader() {
       channel.postMessage({
         state: $('status').textContent,
         paused,
+        autoOn: autoRaf !== null,
+        readAll: readAllMode,
+        wpm,
+        width: currentWidth,
         result,
         script: action === 'load' ? script : undefined,
       })
@@ -2968,6 +3730,14 @@ function setupRemote() {
       $('hold').textContent = data.paused ? 'Resume' : 'Pause'
       $('hold').dataset.action = data.paused ? 'resume' : 'pause'
       $('hold').disabled = data.state === 'Mic off'
+      if ($('remoteAuto')) $('remoteAuto').setAttribute('aria-pressed', String(!!data.autoOn))
+      if ($('remoteReadAll')) $('remoteReadAll').setAttribute('aria-pressed', String(!!data.readAll))
+      if ($('remoteWpmVal') && Number.isFinite(data.wpm)) $('remoteWpmVal').textContent = `${data.wpm} WPM`
+      if (data.width) {
+        for (const wb of document.querySelectorAll('[data-remote-width]')) {
+          wb.setAttribute('aria-pressed', String(wb.dataset.remoteWidth === data.width))
+        }
+      }
       if (data.script !== undefined) {
         draft.value = data.script
         $('result').textContent = 'Current script loaded'
@@ -3200,6 +3970,14 @@ function lanRemote(token) {
         $('lanMicStop').disabled = !data.listening
         $('lanMirror').ariaPressed = String(!!data.mirror)
         $('lanVertical').ariaPressed = String(!!data.vertical)
+        if ($('lanAuto')) $('lanAuto').setAttribute('aria-pressed', String(!!data.autoOn))
+        if ($('lanReadAll')) $('lanReadAll').setAttribute('aria-pressed', String(!!data.readAll))
+        if ($('lanWpmVal') && Number.isFinite(data.wpm)) $('lanWpmVal').textContent = String(data.wpm)
+        if (data.width) {
+          for (const wb of document.querySelectorAll('[data-lan-width]')) {
+            wb.setAttribute('aria-pressed', String(wb.dataset.lanWidth === data.width))
+          }
+        }
 
         hasEdit = !!data.edit
         $('lanReview').hidden = !hasEdit

@@ -51,6 +51,13 @@ VALID_REMOTE_ACTIONS = frozenset({
     "bottom",
     "pause",
     "resume",
+    "auto_toggle",
+    "wpm_up",
+    "wpm_down",
+    "read_all",
+    "width_lens",
+    "width_studio",
+    "width_wide",
 })
 
 LAN_STATIC_FILES: dict[str, tuple[str, str]] = {

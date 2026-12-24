@@ -45,10 +45,14 @@ function waitForServerReady(server, timeoutMs = 15000) {
 }
 
 async function startServer(t) {
+  const os = require('node:os')
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pace-test-data-'))
   const server = spawn(PYTHON, ['-m', 'app.server'], {
     cwd: ROOT,
     env: {
       ...process.env,
+      APPDATA: dataDir,
+      XDG_DATA_HOME: dataDir,
       PACE_PORT: PORT,
       PACE_NO_MODEL: '1',
       PYTHONIOENCODING: 'utf-8',
@@ -59,6 +63,7 @@ async function startServer(t) {
   server.stderr.on('data', chunk => { stderr += String(chunk) })
   t.after(() => {
     if (!server.killed) server.kill()
+    try { fs.rmSync(dataDir, { recursive: true, force: true }) } catch {}
   })
   try {
     await waitForServerReady(server)
@@ -374,7 +379,160 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
     await page.evaluate(() => applyTheme('paper'))
   })
 
-  await t.test('local #remote page communicates via BroadcastChannel', async () => {
+  await t.test('stage directions, speaker labels, dividers, emphasis, and live take timer / pacing', async () => {
+    const cueScript = [
+      'HOST: Welcome **everyone** [PAUSE 2s] to the show.',
+      '---',
+      'GUEST: Thanks for having me [SMILE] today.',
+    ].join('\n\n')
+    await setScript(page, cueScript)
+
+    const cueCheck = await page.evaluate(() => ({
+      cueCount: document.querySelectorAll('#copy .cue').length,
+      speakerCount: document.querySelectorAll('#copy .speaker').length,
+      dividerCount: document.querySelectorAll('#copy .script-divider').length,
+      emphText: document.querySelector('#copy .emph')?.textContent || '',
+      wordsJoined: words.join(' '),
+      spokenCount: countSpokenWords(script),
+    }))
+    assert.equal(cueCheck.cueCount, 2, 'Expected 2 .cue pills')
+    assert.equal(cueCheck.speakerCount, 2, 'Expected 2 .speaker pills')
+    assert.equal(cueCheck.dividerCount, 1, 'Expected 1 .script-divider')
+    assert.equal(cueCheck.emphText, 'everyone', 'Expected **everyone** rendered as .emph without asterisks')
+    assert.ok(!cueCheck.wordsJoined.includes('pause'), 'Cues must be skipped by aligner words[]')
+    assert.ok(!cueCheck.wordsJoined.includes('host'), 'Speaker labels must be skipped by aligner words[]')
+    assert.ok(!cueCheck.wordsJoined.includes('smile'), 'Cues must be skipped by aligner words[]')
+    assert.equal(cueCheck.spokenCount, 10, 'Spoken word count must exclude cues, dividers, and speaker labels')
+
+    // Bold word is still aligned by voice follow
+    await say('welcome everyone', true)
+    assert.equal(await page.textContent('.matched'), 'everyone')
+
+    // Voice-edit removal of emphasized sentence stays clean without dangling **
+    await say('prompter remove this sentence', true)
+    assert.equal(await page.isVisible('#review'), true)
+    assert.ok(!(await page.textContent('#original')).includes('Thanks'), 'Sentence range must stay on current line')
+    await say('prompter cancel', true)
+    assert.equal(await page.isVisible('#review'), false)
+
+    // Target duration & live take timer / pacing badge
+    await page.click('#help')
+    await page.waitForSelector('#guide[open]')
+    await page.locator('#targetDuration').fill('0.5')
+    await page.locator('#targetDuration').dispatchEvent('input')
+    assert.equal(await page.textContent('#targetDurVal'), '0:30')
+    await page.click('#close')
+
+    await page.evaluate(() => {
+      resetTakeTimer()
+      takeTimerStartedAt = Date.now() - 5000
+      session = { mock: true }
+      paused = false
+      const now = Date.now()
+      rollingPaceSamples = [{ ts: now - 4000, words: 16 }]
+      updateTakeClock()
+    })
+    assert.equal(await page.locator('#takeClock').isVisible(), true)
+    assert.equal(await page.locator('#paceBadge').isVisible(), true)
+    assert.match(await page.textContent('#paceBadge'), /Too fast|On pace|Slow/)
+
+    // Reset mock timer & target cleanly
+    await page.evaluate(() => {
+      session = null
+      setTargetDuration(0)
+      resetTakeTimer()
+      syncTakeTimerState()
+    })
+    assert.equal(await page.locator('#takeClock').isHidden(), true)
+  })
+
+  await t.test('Script Library CRUD, inline 2-step delete, and .srt / .md import', async () => {
+    const createdIds = []
+    try {
+      await page.click('#edit')
+      await page.waitForSelector('#editor[open]')
+      await page.fill('#scriptTitle', 'PW Test Alpha')
+      await page.fill('#scriptFolder', 'YouTube')
+      await page.fill('#editor textarea', 'HOST: Hello [PAUSE 1s] from library test.')
+      await page.click('#saveToLib')
+
+      await page.waitForFunction(() => activeScriptId && activeScriptId.length === 32, null, { timeout: 5000 })
+      const firstId = await page.evaluate(() => activeScriptId)
+      createdIds.push(firstId)
+
+      await page.click('#editorTabLib')
+      await page.waitForSelector('#editorLibPane:not([hidden])')
+      await page.waitForSelector('#libList .lib-item')
+
+      // Search & folder filter
+      await page.fill('#libSearch', 'PW Test Alpha')
+      assert.equal(await page.locator('#libList .lib-item').count(), 1)
+      await page.selectOption('#libFolderFilter', 'YouTube')
+      assert.equal(await page.locator('#libList .lib-item').count(), 1)
+
+      // Duplicate
+      await page.locator('#libList .lib-item').first().getByRole('button', { name: 'Duplicate' }).click()
+      await page.waitForFunction(() => libScripts.filter(s => s.title.includes('PW Test Alpha')).length >= 2, null, { timeout: 5000 })
+      const dupIds = await page.evaluate(() => libScripts.filter(s => s.title.includes('PW Test Alpha')).map(s => s.id))
+      for (const id of dupIds) if (!createdIds.includes(id)) createdIds.push(id)
+
+      // Inline 2-step Delete (NO window.confirm)
+      await page.locator('#libList .lib-item').first().getByRole('button', { name: 'Delete' }).click()
+      await page.locator('#libList .lib-item').first().getByRole('button', { name: 'Confirm delete' }).click()
+      await page.waitForFunction(countBefore => libScripts.filter(s => s.title.includes('PW Test Alpha')).length < countBefore, dupIds.length, { timeout: 5000 })
+
+      // .srt import via API helper
+      const srtSample = '1\n00:00:01,000 --> 00:00:03,000\nHello subtitle world.\n\n2\n00:00:04,000 --> 00:00:06,000\nSecond caption line.\n'
+      const srtRes = await page.evaluate(async content => {
+        const b64 = btoa(content)
+        const r = await fetch('/api/scripts/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: 'demo.srt', contentBase64: b64 }),
+        })
+        return { ok: r.ok, data: await r.json() }
+      }, srtSample)
+      assert.equal(srtRes.ok, true)
+      assert.match(srtRes.data.body, /Hello subtitle world/)
+      assert.ok(!srtRes.data.body.includes('-->'), 'SRT timestamps must be stripped')
+
+      // .md import via API helper
+      const mdSample = 'HOST: Intro line.\r\n\r\n\r\n\r\n**Bold** closing line.'
+      const mdRes = await page.evaluate(async content => {
+        const b64 = btoa(content)
+        const r = await fetch('/api/scripts/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: 'notes.md', contentBase64: b64 }),
+        })
+        return { ok: r.ok, data: await r.json() }
+      }, mdSample)
+      assert.equal(mdRes.ok, true)
+      assert.ok(mdRes.data.body.includes('**Bold**'))
+      assert.ok(!mdRes.data.body.includes('\n\n\n'), '3+ blank lines must collapse')
+
+      await page.click('#cancel')
+    } finally {
+      // Clean up only remaining scripts created during test and ensure #editor closes
+      await page.evaluate(async ids => {
+        const remaining = new Set(Array.isArray(libScripts) ? libScripts.map(s => s.id) : [])
+        for (const id of ids) {
+          if (!remaining.has(id)) continue
+          try { await fetch('/api/scripts/' + id, { method: 'DELETE' }) } catch {}
+        }
+        const ed = document.querySelector('#editor')
+        if (ed && ed.open) ed.close()
+        activeScriptId = ''
+        activeScriptTitle = ''
+        activeScriptFolder = ''
+        safeSetStorage('paceActiveScriptId', '')
+        safeSetStorage('paceActiveScriptTitle', '')
+        safeSetStorage('paceActiveScriptFolder', '')
+      }, createdIds)
+    }
+  })
+
+  await t.test('local #remote page communicates via BroadcastChannel with parity controls', async () => {
     const remote = await context.newPage()
     remote.on('pageerror', err => errors.push(`remote: ${err.message}`))
     await remote.goto(BASE_URL + '/#remote', { waitUntil: 'domcontentloaded' })
@@ -382,6 +540,23 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
     await remote.click('#send')
     await page.waitForFunction(() => script === 'This is a new BroadcastChannel take.')
     assert.equal(await position(), 0)
+
+    // Parity controls: WPM, Read all, Width
+    const initialWpm = await page.evaluate(() => wpm)
+    await remote.click('[data-action="wpm_up"]')
+    await page.waitForFunction(prev => wpm === prev + 10, initialWpm)
+    await remote.click('[data-action="wpm_down"]')
+    await page.waitForFunction(prev => wpm === prev, initialWpm)
+
+    await remote.click('[data-action="read_all"]')
+    await page.waitForFunction(() => readAllMode === true)
+    await remote.click('[data-action="read_all"]')
+    await page.waitForFunction(() => readAllMode === false)
+
+    await remote.click('[data-action="width_lens"]')
+    await page.waitForFunction(() => currentWidth === 'lens')
+    await remote.click('[data-action="width_wide"]')
+    await page.waitForFunction(() => currentWidth === 'wide')
     await remote.close()
   })
 
@@ -447,6 +622,23 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
     // Dispatch navigation command (↓ Para)
     await lanPage.click('#lanRemote [data-lan-action="para_down"]')
     await page.waitForFunction(() => pos > 0, null, { timeout: 5000 })
+
+    // Verify LAN remote parity controls (WPM, Read all, Width)
+    const startWpm = await page.evaluate(() => wpm)
+    await lanPage.click('#lanRemote [data-lan-action="wpm_up"]')
+    await page.waitForFunction(prev => wpm === prev + 10, startWpm, { timeout: 5000 })
+    await lanPage.click('#lanRemote [data-lan-action="wpm_down"]')
+    await page.waitForFunction(prev => wpm === prev, startWpm, { timeout: 5000 })
+
+    await lanPage.click('#lanRemote [data-lan-action="read_all"]')
+    await page.waitForFunction(() => readAllMode === true, null, { timeout: 5000 })
+    await lanPage.click('#lanRemote [data-lan-action="read_all"]')
+    await page.waitForFunction(() => readAllMode === false, null, { timeout: 5000 })
+
+    await lanPage.click('#lanRemote [data-lan-action="width_lens"]')
+    await page.waitForFunction(() => currentWidth === 'lens', null, { timeout: 5000 })
+    await lanPage.click('#lanRemote [data-lan-action="width_wide"]')
+    await page.waitForFunction(() => currentWidth === 'wide', null, { timeout: 5000 })
 
     // Save main reader screenshot with active script line highlighted
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'reader.png') })
