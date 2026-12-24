@@ -293,6 +293,35 @@ class WindowApiTest(unittest.TestCase):
             ["get_window_state", "set_on_top", "set_opacity", "set_theme"],
         )
 
+    def test_cross_thread_marshaling_uses_begin_invoke_and_never_runs_on_caller(self) -> None:
+        native = _FakeNative(0x4321)
+        native.InvokeRequired = True
+        native.IsDisposed = False
+        native.Disposing = False
+        dispatched = []
+        native.BeginInvoke = MagicMock(side_effect=lambda action: dispatched.append(action))
+        win = _FakeWindow(native)
+        api, _, _ = self._make_api(win)
+
+        fake_system = MagicMock()
+        fake_system.Action = lambda fn: fn
+
+        with patch.dict("sys.modules", {"System": fake_system}):
+            res_top = api.set_on_top(True)
+            res_op = api.set_opacity(0.6)
+
+        self.assertEqual(res_top, {"ok": True, "onTop": True})
+        self.assertEqual(res_op, {"ok": True, "opacity": 0.6})
+        # Must enqueue asynchronously rather than touching win.on_top on caller thread.
+        self.assertFalse(win.on_top)
+        self.assertEqual(len(dispatched), 2)
+
+        # If BeginInvoke throws while InvokeRequired=True, must NOT fall through cross-thread.
+        native.BeginInvoke = MagicMock(side_effect=RuntimeError("disposed"))
+        with patch.dict("sys.modules", {"System": fake_system}):
+            api.set_on_top(False)
+        self.assertFalse(win.on_top)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -79,94 +79,104 @@ def _validate_opacity(opacity: Any) -> float:
 
 
 def _apply_on_top(win: Any, enabled: bool) -> bool:
-    """Toggle always-on-top via pywebview and Win32 SetWindowPos when available."""
+    """Toggle always-on-top on the UI thread via BeginInvoke when required."""
     if win is None:
         return False
-    applied = False
-    try:
-        win.on_top = enabled
-        applied = True
-    except Exception:
-        pass
 
-    if sys.platform == "win32":
-        hwnd = _extract_hwnd(win)
-        if hwnd is not None:
-            try:
-                user32 = ctypes.windll.user32
-                insert_after = ctypes.c_void_p(_HWND_TOPMOST if enabled else _HWND_NOTOPMOST)
-                flags = ctypes.c_uint(_SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE)
-                ok = bool(
-                    user32.SetWindowPos(
-                        ctypes.c_void_p(hwnd),
-                        insert_after,
-                        ctypes.c_int(0),
-                        ctypes.c_int(0),
-                        ctypes.c_int(0),
-                        ctypes.c_int(0),
-                        flags,
-                    )
-                )
-                if ok:
-                    applied = True
-            except Exception:
-                pass
-    return applied
+    def _do_apply() -> bool:
+        applied = False
+        try:
+            win.on_top = enabled
+            applied = True
+        except Exception:
+            pass
 
-
-def _apply_opacity(win: Any, opacity: float) -> bool:
-    """Apply clamped window opacity via Win32 layered attributes or WinForms Opacity."""
-    if win is None:
-        return False
-    clamped = _validate_opacity(opacity)
-    applied = False
-
-    if sys.platform == "win32":
-        hwnd = _extract_hwnd(win)
-        if hwnd is not None:
-            try:
-                user32 = ctypes.windll.user32
-                hwnd_p = ctypes.c_void_p(hwnd)
-                ex_style = int(user32.GetWindowLongW(hwnd_p, ctypes.c_int(_GWL_EXSTYLE)))
-                if clamped >= 1.0 and not (ex_style & _WS_EX_LAYERED):
-                    applied = True
-                else:
-                    if not (ex_style & _WS_EX_LAYERED):
-                        user32.SetWindowLongW(
-                            hwnd_p,
-                            ctypes.c_int(_GWL_EXSTYLE),
-                            ctypes.c_long(ex_style | _WS_EX_LAYERED),
-                        )
-                    alpha = max(0, min(255, int(round(clamped * 255))))
+        if sys.platform == "win32":
+            hwnd = _extract_hwnd(win)
+            if hwnd is not None:
+                try:
+                    user32 = ctypes.windll.user32
+                    insert_after = ctypes.c_void_p(_HWND_TOPMOST if enabled else _HWND_NOTOPMOST)
+                    flags = ctypes.c_uint(_SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE)
                     ok = bool(
-                        user32.SetLayeredWindowAttributes(
-                            hwnd_p,
-                            ctypes.c_uint32(0),
-                            ctypes.c_ubyte(alpha),
-                            ctypes.c_uint32(_LWA_ALPHA),
+                        user32.SetWindowPos(
+                            ctypes.c_void_p(hwnd),
+                            insert_after,
+                            ctypes.c_int(0),
+                            ctypes.c_int(0),
+                            ctypes.c_int(0),
+                            ctypes.c_int(0),
+                            flags,
                         )
                     )
                     if ok:
                         applied = True
-            except Exception:
-                pass
+                except Exception:
+                    pass
+        return applied
 
-    if not applied:
-        native = getattr(win, "native", None)
-        if native is not None and hasattr(native, "Opacity"):
-            def _set_native_opacity() -> None:
+    native = getattr(win, "native", None)
+    if native is not None and getattr(native, "InvokeRequired", False):
+        _invoke_on_ui(native, _do_apply)
+        return True
+    return _do_apply()
+
+
+def _apply_opacity(win: Any, opacity: float) -> bool:
+    """Apply clamped window opacity on the UI thread via BeginInvoke when required."""
+    if win is None:
+        return False
+    clamped = _validate_opacity(opacity)
+
+    def _do_apply() -> bool:
+        applied = False
+
+        if sys.platform == "win32":
+            hwnd = _extract_hwnd(win)
+            if hwnd is not None:
                 try:
-                    native.Opacity = clamped
+                    user32 = ctypes.windll.user32
+                    hwnd_p = ctypes.c_void_p(hwnd)
+                    ex_style = int(user32.GetWindowLongW(hwnd_p, ctypes.c_int(_GWL_EXSTYLE)))
+                    if clamped >= 1.0 and not (ex_style & _WS_EX_LAYERED):
+                        applied = True
+                    else:
+                        if not (ex_style & _WS_EX_LAYERED):
+                            user32.SetWindowLongW(
+                                hwnd_p,
+                                ctypes.c_int(_GWL_EXSTYLE),
+                                ctypes.c_long(ex_style | _WS_EX_LAYERED),
+                            )
+                        alpha = max(0, min(255, int(round(clamped * 255))))
+                        ok = bool(
+                            user32.SetLayeredWindowAttributes(
+                                hwnd_p,
+                                ctypes.c_uint32(0),
+                                ctypes.c_ubyte(alpha),
+                                ctypes.c_uint32(_LWA_ALPHA),
+                            )
+                        )
+                        if ok:
+                            applied = True
                 except Exception:
                     pass
 
-            try:
-                _invoke_on_ui(native, _set_native_opacity)
-                applied = True
-            except Exception:
-                pass
+        if not applied:
+            native_obj = getattr(win, "native", None)
+            if native_obj is not None and hasattr(native_obj, "Opacity"):
+                try:
+                    native_obj.Opacity = clamped
+                    applied = True
+                except Exception:
+                    pass
 
-    return applied
+        return applied
+
+    native = getattr(win, "native", None)
+    if native is not None and getattr(native, "InvokeRequired", False):
+        _invoke_on_ui(native, _do_apply)
+        return True
+    return _do_apply()
 
 
 class PaceApi:
@@ -473,13 +483,20 @@ def _run_browser(port: int) -> int:
 
 def _invoke_on_ui(control: Any, fn: Any) -> None:
     try:
+        if getattr(control, "IsDisposed", False) or getattr(control, "Disposing", False):
+            return
         if getattr(control, "InvokeRequired", False):
-            import System  # type: ignore[import-not-found]
-
+            try:
+                import System  # type: ignore[import-not-found]
+            except ImportError:
+                fn()
+                return
             control.BeginInvoke(System.Action(fn))
             return
     except Exception:
-        pass
+        # Never fall back to executing WinForms/Win32 UI calls cross-thread.
+        if getattr(control, "InvokeRequired", False):
+            return
     fn()
 
 
@@ -726,22 +743,29 @@ def _run_app(port: int) -> int:
             native = getattr(win, "native", None)
             if native is None:
                 return
-            handle = native.Handle.ToInt64()
-            dwmapi = ctypes.windll.dwmapi
 
-            def _colorref(hex_str: str) -> int:
-                h = hex_str.lstrip("#")
-                if len(h) != 6:
-                    raise ValueError(f"Invalid hex color: {hex_str}")
-                r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-                return r | (g << 8) | (b << 16)
+            def _do_theme() -> None:
+                try:
+                    handle = native.Handle.ToInt64()
+                    dwmapi = ctypes.windll.dwmapi
 
-            dark_val = ctypes.c_int(1 if is_dark else 0)
-            dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(handle), 20, ctypes.byref(dark_val), ctypes.sizeof(dark_val))
-            cap_val = ctypes.c_int(_colorref(bg_hex))
-            dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(handle), 35, ctypes.byref(cap_val), ctypes.sizeof(cap_val))
-            txt_val = ctypes.c_int(_colorref(text_hex))
-            dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(handle), 36, ctypes.byref(txt_val), ctypes.sizeof(txt_val))
+                    def _colorref(hex_str: str) -> int:
+                        h = hex_str.lstrip("#")
+                        if len(h) != 6:
+                            raise ValueError(f"Invalid hex color: {hex_str}")
+                        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+                        return r | (g << 8) | (b << 16)
+
+                    dark_val = ctypes.c_int(1 if is_dark else 0)
+                    dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(handle), 20, ctypes.byref(dark_val), ctypes.sizeof(dark_val))
+                    cap_val = ctypes.c_int(_colorref(bg_hex))
+                    dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(handle), 35, ctypes.byref(cap_val), ctypes.sizeof(cap_val))
+                    txt_val = ctypes.c_int(_colorref(text_hex))
+                    dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(handle), 36, ctypes.byref(txt_val), ctypes.sizeof(txt_val))
+                except Exception:
+                    pass
+
+            _invoke_on_ui(native, _do_theme)
         except Exception:
             pass
 
