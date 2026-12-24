@@ -272,7 +272,15 @@ class WirelessHardeningTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("microphone=()", hdrs.get("permissions-policy", ""))
                 st_post, _, _ = await asyncio.to_thread(_http_req, ip, port, "POST", "/")
                 self.assertEqual(st_post, 405)
-                for blocked_path in ("/api/scripts", "/api/scripts/import", "/api/scripts/" + "a" * 32):
+                for blocked_path in (
+                    "/api/scripts",
+                    "/api/scripts/import",
+                    "/api/scripts/" + "a" * 32,
+                    "/api/models",
+                    "/api/models/select",
+                    "/api/models/install",
+                    "/api/models/fr",
+                ):
                     st_blk, _, _ = await asyncio.to_thread(_http_req, ip, port, "GET", blocked_path)
                     self.assertEqual(st_blk, 404, f"{blocked_path} must not be exposed on LAN")
                     st_blk_post, _, _ = await asyncio.to_thread(_http_req, ip, port, "POST", blocked_path)

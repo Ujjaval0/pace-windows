@@ -32,10 +32,10 @@ from websockets.protocol import CONNECTING, Protocol
 
 if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from app import paths, scripts_store
+    from app import models, paths, scripts_store
     from app.wireless import share
 else:
-    from . import paths, scripts_store
+    from . import models, paths, scripts_store
     from .wireless import share
 
 
@@ -52,6 +52,7 @@ WS_SEND_TIMEOUT_SECONDS = 10.0
 MAX_SCRIPT_BODY_BYTES = 512 * 1024
 MAX_IMPORT_JSON_BYTES = 3 * 1024 * 1024
 MAX_IMPORT_DECODED_BYTES = 2 * 1024 * 1024
+MAX_MODEL_BODY_BYTES = 4 * 1024
 _API_JSON_CSP = "default-src 'none'; frame-ancestors 'none'"
 
 _ALIAS_WORD_RE = re.compile(r"^[a-z]{1,32}$")
@@ -294,22 +295,16 @@ def build_csp(
 
 
 def _load_speech_engine() -> tuple[object | None, _HotwordTokenizer | None, str | None]:
-    """Load sherpa-onnx Streaming Zipformer (int8) recognizer; return ``(recognizer, error_message)``."""
+    """Load active sherpa-onnx Streaming Zipformer model (falling back to bundled English)."""
     if os.environ.get("PACE_NO_MODEL") == "1":
+        models.set_loaded_pack_id(models.DEFAULT_PACK_ID)
         return None, None, "Speech model disabled (PACE_NO_MODEL=1)."
-    model_path = paths.model_dir()
-    required = {
-        "tokens": model_path / paths.MODEL_TOKENS,
-        "encoder": model_path / paths.MODEL_ENCODER,
-        "decoder": model_path / paths.MODEL_DECODER,
-        "joiner": model_path / paths.MODEL_JOINER,
-    }
-    missing = [name for name, p in required.items() if not p.is_file()]
-    if missing:
+    pack_id, model_path, required = models.resolve_active_model_dir()
+    if required is None:
         return (
             None,
             None,
-            f"Streaming Zipformer model incomplete at {model_path} (missing: {', '.join(missing)}). "
+            f"Streaming Zipformer model incomplete at {model_path}. "
             "Run scripts/setup.ps1 to download it.",
         )
     try:
@@ -333,6 +328,7 @@ def _load_speech_engine() -> tuple[object | None, _HotwordTokenizer | None, str 
             provider="cpu",
         )
         tokenizer = _HotwordTokenizer(required["tokens"])
+        models.set_loaded_pack_id(pack_id)
         return recognizer, tokenizer, None
     except Exception as exc:  # pragma: no cover - hardware/runtime specific
         return None, None, f"Could not load speech model: {exc}"
@@ -437,8 +433,10 @@ class _BodyAwareServerConnection(ServerConnection):
 
                     request = Request(path, headers, method, proto)
                     req_path = _request_path(path)
+                    is_scripts_write = req_path == "/api/scripts" or req_path.startswith("/api/scripts/")
+                    is_models_write = req_path == "/api/models" or req_path.startswith("/api/models/")
                     is_api_write = method.upper() in ("POST", "PUT", "DELETE") and (
-                        req_path == "/api/scripts" or req_path.startswith("/api/scripts/")
+                        is_scripts_write or is_models_write
                     )
                     if "Transfer-Encoding" in headers:
                         if is_api_write:
@@ -467,9 +465,13 @@ class _BodyAwareServerConnection(ServerConnection):
                         else:
                             content_len = int(cl_values[0].strip())
                             max_len = (
-                                MAX_IMPORT_JSON_BYTES
-                                if req_path == "/api/scripts/import"
-                                else MAX_SCRIPT_BODY_BYTES
+                                MAX_MODEL_BODY_BYTES
+                                if is_models_write
+                                else (
+                                    MAX_IMPORT_JSON_BYTES
+                                    if req_path == "/api/scripts/import"
+                                    else MAX_SCRIPT_BODY_BYTES
+                                )
                             )
                             if content_len > max_len:
                                 setattr(
@@ -668,6 +670,106 @@ def _handle_scripts_api(req, method: str, req_path: str, expected_origin: str) -
     )
 
 
+def _handle_models_api(req, method: str, req_path: str, expected_origin: str) -> Response:
+    req_error = getattr(req, "_pace_error", None)
+    if req_error is not None:
+        status, reason, msg = req_error
+        return _json_response(status, reason, {"ok": False, "error": msg})
+
+    head_only = method == "HEAD"
+    body_bytes = getattr(req, "_pace_body", b"")
+
+    def _check_origin() -> Response | None:
+        if not _header_matches(req.headers.get("Origin"), expected_origin):
+            return _json_response(403, "Forbidden", {"ok": False, "error": "Invalid origin"})
+        return None
+
+    def _require_json() -> tuple[dict | None, Response | None]:
+        if not _is_json_content_type(req.headers.get("Content-Type")):
+            return None, _json_response(
+                415,
+                "Unsupported Media Type",
+                {"ok": False, "error": "Content-Type must be application/json"},
+            )
+        try:
+            return _parse_json_object(body_bytes), None
+        except ValueError as exc:
+            return None, _json_response(400, "Bad Request", {"ok": False, "error": str(exc)})
+
+    if req_path == "/api/models":
+        if method in ("GET", "HEAD"):
+            return _json_response(200, "OK", models.list_packs(), head_only=head_only)
+        return _json_response(
+            405,
+            "Method Not Allowed",
+            {"ok": False, "error": "Method not allowed"},
+            extra_headers={"Allow": "GET, HEAD"},
+        )
+
+    if req_path == "/api/models/select":
+        if method != "POST":
+            return _json_response(
+                405,
+                "Method Not Allowed",
+                {"ok": False, "error": "Method not allowed"},
+                extra_headers={"Allow": "POST"},
+            )
+        guard = _check_origin()
+        if guard is not None:
+            return guard
+        data, err = _require_json()
+        if err is not None:
+            return err
+        pack_id = data.get("id")
+        try:
+            return _json_response(200, "OK", models.select_pack(pack_id))
+        except ValueError as exc:
+            return _json_response(400, "Bad Request", {"ok": False, "error": str(exc)})
+        except OSError:
+            return _json_response(500, "Internal Server Error", {"ok": False, "error": "Could not save model config"})
+
+    if req_path == "/api/models/install":
+        if method != "POST":
+            return _json_response(
+                405,
+                "Method Not Allowed",
+                {"ok": False, "error": "Method not allowed"},
+                extra_headers={"Allow": "POST"},
+            )
+        guard = _check_origin()
+        if guard is not None:
+            return guard
+        data, err = _require_json()
+        if err is not None:
+            return err
+        pack_id = data.get("id")
+        try:
+            return _json_response(200, "OK", models.install_pack(pack_id))
+        except ValueError as exc:
+            return _json_response(400, "Bad Request", {"ok": False, "error": str(exc)})
+        except OSError:
+            return _json_response(502, "Bad Gateway", {"ok": False, "error": "Could not download language pack"})
+
+    if method == "DELETE":
+        guard = _check_origin()
+        if guard is not None:
+            return guard
+        pack_id = req_path[len("/api/models/"):]
+        try:
+            return _json_response(200, "OK", models.remove_pack(pack_id))
+        except ValueError as exc:
+            return _json_response(400, "Bad Request", {"ok": False, "error": str(exc)})
+        except OSError:
+            return _json_response(500, "Internal Server Error", {"ok": False, "error": "Could not remove language pack"})
+
+    return _json_response(
+        405,
+        "Method Not Allowed",
+        {"ok": False, "error": "Method not allowed"},
+        extra_headers={"Allow": "DELETE"},
+    )
+
+
 async def run_server(
     host: str = "127.0.0.1",
     port: int = 8769,
@@ -701,6 +803,8 @@ async def run_server(
             return None
         if req_path == "/api/scripts" or req_path.startswith("/api/scripts/"):
             return _handle_scripts_api(req, method, req_path, expected_origin)
+        if req_path == "/api/models" or req_path.startswith("/api/models/"):
+            return _handle_models_api(req, method, req_path, expected_origin)
         if method not in ("GET", "HEAD"):
             return make_response(405, "Method Not Allowed", "Method not allowed", extra_headers={"Allow": "GET, HEAD"})
         head_only = method == "HEAD"

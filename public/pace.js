@@ -48,6 +48,501 @@ let takeTimerElapsedMs = 0
 let takeTimerInterval = null
 let rollingPaceSamples = []
 let paceLastPartialWords = 0
+let trackingState = 'idle'
+let keybindCaptureAction = ''
+let modelPacks = []
+let activeModelId = 'en'
+let modelPendingRemoveId = ''
+
+const DEFAULT_KEYBINDS = {
+  toggleMic: 'Space',
+  toggleAuto: 'P',
+  lineUp: 'ArrowUp',
+  lineDown: 'ArrowDown',
+  paraUp: '',
+  paraDown: '',
+  restart: '',
+  toggleReadAll: 'R',
+  toggleCamera: 'C',
+  toggleMirror: 'H',
+  toggleVertical: 'V',
+  togglePin: 'T',
+  wpmDown: '[',
+  wpmUp: ']',
+  openScript: 'S',
+  focusMode: '',
+  reanchor: '',
+}
+
+const KEYBIND_LABELS = [
+  ['toggleMic', 'Mic / Auto stop'],
+  ['toggleAuto', 'Auto-scroll'],
+  ['lineUp', 'Line up'],
+  ['lineDown', 'Line down'],
+  ['paraUp', 'Paragraph up'],
+  ['paraDown', 'Paragraph down'],
+  ['restart', 'Back to top'],
+  ['toggleReadAll', 'Read all'],
+  ['toggleCamera', 'Camera preview'],
+  ['toggleMirror', 'Mirror horizontally'],
+  ['toggleVertical', 'Flip vertically'],
+  ['togglePin', 'Always on top'],
+  ['wpmDown', 'Speed −10 WPM'],
+  ['wpmUp', 'Speed +10 WPM'],
+  ['openScript', 'Script editor'],
+  ['focusMode', 'Focus mode'],
+  ['reanchor', 'Re-anchor'],
+]
+
+function loadKeybinds() {
+  const out = Object.assign({}, DEFAULT_KEYBINDS)
+  try {
+    const raw = safeGetStorage('paceKeybinds')
+    if (!raw) return out
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object') {
+      for (const [k] of KEYBIND_LABELS) {
+        if (typeof parsed[k] === 'string' && parsed[k].length <= 24) {
+          out[k] = parsed[k]
+        }
+      }
+    }
+  } catch {}
+  return out
+}
+
+let keybinds = loadKeybinds()
+
+function saveKeybinds() {
+  safeSetStorage('paceKeybinds', JSON.stringify(keybinds))
+}
+
+function normalizeKeyFromEvent(e) {
+  const key = e.key || ''
+  if (!key || ['Shift', 'Control', 'Alt', 'Meta', 'Dead', 'Unidentified'].includes(key)) return ''
+  if (e.code === 'Space' || key === ' ') return 'Space'
+  if (key.length === 1) return key.toUpperCase()
+  return key
+}
+
+function formatKeyLabel(k) {
+  if (!k) return 'Unbound'
+  const map = {
+    Space: 'Space',
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    ArrowLeft: '←',
+    ArrowRight: '→',
+    PageUp: 'PgUp',
+    PageDown: 'PgDn',
+  }
+  return Object.hasOwn(map, k) ? map[k] : k
+}
+
+function renderShortcutsGrid() {
+  const grid = $('shortcutsGrid')
+  if (!grid) return
+  const rows = [
+    ['Mic / Auto', [keybinds.toggleMic]],
+    ['Read all', [keybinds.toggleReadAll]],
+    ['Auto-scroll', [keybinds.toggleAuto]],
+    ['Speed ±10', [keybinds.wpmDown, keybinds.wpmUp]],
+    ['Script', [keybinds.openScript]],
+    ['Use script', ['Ctrl+Enter']],
+    ['Camera', [keybinds.toggleCamera]],
+    ['Mirror', [keybinds.toggleMirror]],
+    ['Flip', [keybinds.toggleVertical]],
+    ['Always on top', [keybinds.togglePin]],
+    ['Line / Clicker', [keybinds.lineUp, keybinds.lineDown, 'PgUp', 'PgDn']],
+    ['Exit focus', ['Esc']],
+  ]
+  grid.replaceChildren()
+  for (const [label, keys] of rows) {
+    const row = document.createElement('div')
+    row.className = 'kbd-row'
+    const nameEl = document.createElement('span')
+    nameEl.textContent = label
+    const keysWrap = document.createElement('span')
+    keysWrap.className = 'kbd-keys'
+    for (const k of keys) {
+      if (!k) continue
+      const kbd = document.createElement('kbd')
+      kbd.textContent = formatKeyLabel(k)
+      keysWrap.append(kbd)
+    }
+    if (!keysWrap.childNodes.length) {
+      const kbd = document.createElement('kbd')
+      kbd.textContent = '—'
+      keysWrap.append(kbd)
+    }
+    row.append(nameEl, keysWrap)
+    grid.append(row)
+  }
+}
+
+function renderKeybindList() {
+  const list = $('keybindList')
+  if (!list) return
+  list.replaceChildren()
+  for (const [action, label] of KEYBIND_LABELS) {
+    const row = document.createElement('div')
+    row.className = 'keybind-item'
+    const nameEl = document.createElement('span')
+    nameEl.textContent = label
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'keybind-btn' + (keybindCaptureAction === action ? ' capturing' : '')
+    btn.dataset.bindAction = action
+    btn.textContent = keybindCaptureAction === action ? 'Press key…' : formatKeyLabel(keybinds[action])
+    btn.setAttribute('aria-label', `Bind key for ${label}`)
+    btn.onclick = () => {
+      keybindCaptureAction = keybindCaptureAction === action ? '' : action
+      renderKeybindList()
+    }
+    row.append(nameEl, btn)
+    list.append(row)
+  }
+}
+
+function assignKeybind(action, normKey) {
+  let clearedLabel = ''
+  for (const [other, label] of KEYBIND_LABELS) {
+    if (other !== action && keybinds[other] === normKey) {
+      keybinds[other] = ''
+      clearedLabel = label
+    }
+  }
+  keybinds[action] = normKey
+  keybindCaptureAction = ''
+  saveKeybinds()
+  renderKeybindList()
+  renderShortcutsGrid()
+  const myLabel = KEYBIND_LABELS.find(([a]) => a === action)?.[1] || action
+  if (clearedLabel) note(`Bound ${formatKeyLabel(normKey)} to ${myLabel} (cleared ${clearedLabel})`)
+  else note(`Bound ${formatKeyLabel(normKey)} to ${myLabel}`)
+}
+
+function executeKeybindAction(action) {
+  switch (action) {
+    case 'toggleMic':
+      if (autoRaf !== null) stopAutoScroll()
+      else if (session) stop()
+      else start()
+      return true
+    case 'toggleAuto':
+      toggleAutoScroll()
+      return true
+    case 'lineUp':
+      move(-1)
+      return true
+    case 'lineDown':
+      move(1)
+      return true
+    case 'paraUp':
+      command('up', 1, 'paragraph')
+      return true
+    case 'paraDown':
+      command('down', 1, 'paragraph')
+      return true
+    case 'restart':
+      command('restart')
+      return true
+    case 'toggleReadAll':
+      applyReadAll(!readAllMode)
+      return true
+    case 'toggleCamera':
+      toggleCamera()
+      return true
+    case 'toggleMirror':
+      toggleOrientation('mirror')
+      note(isMirrored ? 'Mirrored horizontally' : 'Normal orientation')
+      return true
+    case 'toggleVertical':
+      toggleOrientation('vertical')
+      note(isVertical ? 'Flipped vertically' : 'Normal orientation')
+      return true
+    case 'togglePin':
+      applyOnTop(!isOnTop)
+      return true
+    case 'wpmDown':
+      setWpm(wpm - 10)
+      note(`Speed · ${wpm} WPM`)
+      return true
+    case 'wpmUp':
+      setWpm(wpm + 10)
+      note(`Speed · ${wpm} WPM`)
+      return true
+    case 'openScript':
+      $('edit').click()
+      return true
+    case 'focusMode':
+      main.classList.toggle('focus')
+      return true
+    case 'reanchor':
+      reanchorNow()
+      return true
+    default:
+      return false
+  }
+}
+
+function initKeybindUI() {
+  renderShortcutsGrid()
+  renderKeybindList()
+  if ($('resetKeybinds')) {
+    $('resetKeybinds').onclick = () => {
+      keybinds = Object.assign({}, DEFAULT_KEYBINDS)
+      keybindCaptureAction = ''
+      saveKeybinds()
+      renderKeybindList()
+      renderShortcutsGrid()
+      note('Keybinds reset to defaults')
+    }
+  }
+}
+
+function extractSpokenPreviewTokens(text) {
+  const out = []
+  for (const rawLine of String(text || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const trimmed = rawLine.trim()
+    if (!trimmed || DIVIDER_RE.test(trimmed)) continue
+    const rest = rawLine.replace(SPEAKER_RE, '')
+    CUE_TOKEN_RE.lastIndex = 0
+    let m
+    while ((m = CUE_TOKEN_RE.exec(rest)) !== null) {
+      const token = m[0]
+      if (token.startsWith('[') && token.endsWith(']')) continue
+      if (m[1] !== undefined) {
+        const inner = m[1]
+        const trail = m[2] || ''
+        const parts = inner.match(/\S+/g) || []
+        parts.forEach((p, idx) => {
+          out.push(idx === parts.length - 1 ? p + trail : p)
+        })
+        continue
+      }
+      out.push(token)
+    }
+  }
+  return out
+}
+
+function setTrackingState(next) {
+  const valid = ['idle', 'locked', 'searching'].includes(next) ? next : 'idle'
+  const prev = trackingState
+  trackingState = valid
+  if (prev === 'searching' && valid === 'locked') {
+    const marker = $('marker')
+    if (marker) {
+      marker.classList.remove('relock-pulse')
+      void marker.offsetWidth
+      marker.classList.add('relock-pulse')
+      marker.addEventListener('animationend', () => marker.classList.remove('relock-pulse'), { once: true })
+    }
+    note('Back on script')
+  }
+  main.classList.toggle('searching', valid === 'searching' && !!session && !paused)
+  if ($('reanchorBtn')) {
+    $('reanchorBtn').hidden = !(valid === 'searching' && !!session && !paused)
+  }
+}
+
+function reanchorNow() {
+  resetRecognizer()
+  resetTranscriptState()
+  if (words.length) {
+    const wi = nodeFirstWord[pos] ?? 0
+    cursorWordPos = wi
+    confirmedWordPos = wi
+  }
+  missCount = 0
+  setTrackingState(session && !paused ? 'locked' : 'idle')
+  show()
+  status()
+  note('Re-anchored to current line')
+}
+
+function setModelsNotice(msg, isWarn = false) {
+  const el = $('modelsNotice')
+  if (!el) return
+  el.textContent = msg || ''
+  el.hidden = !msg
+  el.classList.toggle('warn', !!isWarn)
+}
+
+function renderLanguagePacks() {
+  const list = $('langPackList')
+  if (!list) return
+  list.replaceChildren()
+  if (!modelPacks.length) return
+  for (const pack of modelPacks) {
+    const li = document.createElement('li')
+    const isActive = pack.id === activeModelId
+    const isBundled = !!pack.bundled
+    const isInstalled = isBundled || !!pack.installed
+    const isPinned = !!pack.sha256Pinned
+    li.className = 'pack-item' + (isActive ? ' active' : '')
+
+    const head = document.createElement('div')
+    head.className = 'pack-head'
+    const title = document.createElement('span')
+    title.className = 'pack-title'
+    title.textContent = pack.name || pack.label || pack.id
+    head.append(title)
+
+    const meta = document.createElement('div')
+    meta.className = 'pack-meta'
+    const packLabel = pack.label || pack.language
+    if (packLabel) {
+      const langSpan = document.createElement('span')
+      langSpan.textContent = packLabel
+      meta.append(langSpan)
+    }
+    const sizeMb = pack.sizeMb ?? pack.sizeMB
+    if (pack.sizeLabel || sizeMb) {
+      const sizeSpan = document.createElement('span')
+      sizeSpan.textContent = pack.sizeLabel || `~${sizeMb} MB`
+      meta.append(sizeSpan)
+    }
+    if (isActive) {
+      const b = document.createElement('span')
+      b.className = 'pack-badge active'
+      b.textContent = 'Active'
+      meta.append(b)
+    }
+    if (isBundled) {
+      const b = document.createElement('span')
+      b.className = 'pack-badge installed'
+      b.textContent = 'Bundled'
+      meta.append(b)
+    } else if (isInstalled) {
+      const b = document.createElement('span')
+      b.className = 'pack-badge installed'
+      b.textContent = 'Installed'
+      meta.append(b)
+    } else if (!isPinned) {
+      const b = document.createElement('span')
+      b.className = 'pack-badge manual'
+      b.textContent = 'Manual install'
+      meta.append(b)
+    } else {
+      const b = document.createElement('span')
+      b.className = 'pack-badge'
+      b.textContent = 'Not installed'
+      meta.append(b)
+    }
+
+    const actions = document.createElement('div')
+    actions.className = 'pack-actions'
+    if (isInstalled && !isActive) {
+      const useBtn = document.createElement('button')
+      useBtn.type = 'button'
+      useBtn.className = 'small'
+      useBtn.textContent = 'Use'
+      useBtn.onclick = () => selectModelPack(pack.id)
+      actions.append(useBtn)
+    }
+    if (!isInstalled) {
+      const instBtn = document.createElement('button')
+      instBtn.type = 'button'
+      instBtn.className = 'small'
+      instBtn.textContent = 'Install'
+      const canInstall = isPinned && pack.available !== false
+      instBtn.disabled = !canInstall
+      instBtn.title = canInstall
+        ? 'Download and verify SHA-256 locally'
+        : 'SHA-256 pin required — manual install supported'
+      instBtn.onclick = () => installModelPack(pack.id)
+      actions.append(instBtn)
+    }
+    if (!isBundled && isInstalled) {
+      if (modelPendingRemoveId === pack.id) {
+        const confirmBtn = document.createElement('button')
+        confirmBtn.type = 'button'
+        confirmBtn.className = 'small danger'
+        confirmBtn.textContent = 'Confirm remove'
+        confirmBtn.onclick = () => removeModelPack(pack.id)
+        const cancelBtn = document.createElement('button')
+        cancelBtn.type = 'button'
+        cancelBtn.className = 'small'
+        cancelBtn.textContent = 'Cancel'
+        cancelBtn.onclick = () => { modelPendingRemoveId = ''; renderLanguagePacks() }
+        actions.append(confirmBtn, cancelBtn)
+      } else {
+        const rmBtn = document.createElement('button')
+        rmBtn.type = 'button'
+        rmBtn.className = 'small danger'
+        rmBtn.textContent = 'Remove'
+        rmBtn.onclick = () => { modelPendingRemoveId = pack.id; renderLanguagePacks() }
+        actions.append(rmBtn)
+      }
+    }
+
+    li.append(head, meta)
+    if (actions.childNodes.length) li.append(actions)
+    list.append(li)
+  }
+}
+
+async function loadModels() {
+  if (CONFIG.mode === 'lan') return
+  try {
+    const data = await apiJson('/api/models')
+    activeModelId = data?.activeId || 'en'
+    modelPacks = Array.isArray(data?.packs) ? data.packs : []
+    setModelsNotice('')
+    renderLanguagePacks()
+  } catch {
+    modelPacks = []
+    renderLanguagePacks()
+    setModelsNotice('Language packs unavailable in this session.', false)
+  }
+}
+
+async function selectModelPack(id) {
+  try {
+    const data = await apiJson('/api/models/select', {
+      method: 'POST',
+      body: JSON.stringify({ id }),
+    })
+    activeModelId = data?.activeId || id
+    renderLanguagePacks()
+    if (data?.restartRequired) {
+      setModelsNotice('Restart Pace to apply the selected language pack.')
+      note('Restart Pace to apply')
+    } else {
+      note('Language pack selected')
+    }
+  } catch (err) {
+    setModelsNotice(err?.message || 'Could not select language pack.', true)
+  }
+}
+
+async function installModelPack(id) {
+  try {
+    setModelsNotice('Installing and verifying SHA-256…')
+    await apiJson('/api/models/install', {
+      method: 'POST',
+      body: JSON.stringify({ id }),
+    })
+    await loadModels()
+    note('Language pack installed')
+  } catch (err) {
+    setModelsNotice(err?.message || 'Install unavailable.', true)
+  }
+}
+
+async function removeModelPack(id) {
+  try {
+    await apiJson('/api/models/' + encodeURIComponent(id), { method: 'DELETE' })
+    modelPendingRemoveId = ''
+    await loadModels()
+    note('Language pack removed')
+  } catch (err) {
+    modelPendingRemoveId = ''
+    setModelsNotice(err?.message || 'Could not remove language pack.', true)
+  }
+}
 
 function readNonNegFloat(key, min, max, fallback) {
   const raw = safeGetStorage(key)
@@ -429,6 +924,7 @@ function stopAutoScroll(keepVoicePause = false) {
 function startAutoScroll(resumeExact = false) {
   if (autoRaf !== null) return
   autoPausedByVoice = false
+  setTrackingState('idle')
   autoLastTs = performance.now()
   if (!resumeExact) {
     if (readAllMode) {
@@ -1539,13 +2035,17 @@ function move(n) {
 function status() {
   const autoOn = autoRaf !== null
   let txt = 'Mic off'
-  if (session && autoOn) txt = paused ? `Paused · Auto ${wpm}` : `Listening · Auto ${wpm}`
-  else if (session) txt = paused ? 'Paused' : 'Listening'
+  if (session && paused) txt = autoOn ? `Paused · Auto ${wpm}` : 'Paused'
+  else if (session && trackingState === 'searching') txt = 'Ad-libbing · Searching…'
+  else if (session && autoOn) txt = `Listening · Auto ${wpm}`
+  else if (session) txt = 'Listening'
   else if (autoOn) txt = `Auto · ${wpm} WPM`
   $('status').textContent = txt
   main.classList.toggle('on', !!session)
   main.classList.toggle('paused', !!session && paused)
+  main.classList.toggle('searching', !!session && !paused && trackingState === 'searching')
   main.classList.toggle('auto-on', autoOn)
+  if ($('reanchorBtn')) $('reanchorBtn').hidden = !(!!session && !paused && trackingState === 'searching')
   $('start').hidden = !!session
   $('stop').hidden = !session
   syncTakeTimerState()
@@ -1569,6 +2069,7 @@ function command(action, n = 1, unit = 'line') {
       startAutoScroll(true)
     }
     if (wasPaused && !paused) resetRecognizer()
+    if (paused) setTrackingState('idle')
     message = paused ? 'Paused' : 'Resumed'
   } else if (action === 'restart' || action === 'bottom') {
     if (lines.length) {
@@ -1761,13 +2262,24 @@ function follow(heard, isFinal = false, deferPublish = false) {
   }
 
   if (bestIdx === -1) {
-    if (isFinal || tail.length >= 2) missCount = Math.min(missCount + 1, 20)
+    if (isFinal || tail.length >= 2) {
+      missCount = Math.min(missCount + 1, 20)
+      if (session && !paused && missCount >= 3 && trackingState !== 'searching') {
+        setTrackingState('searching')
+        status()
+        if (!deferPublish) publish()
+      }
+    }
     return false
   }
 
   cursorWordPos = bestIdx
   if (isFinal) confirmedWordPos = bestIdx
   missCount = 0
+  if (session && !paused && trackingState !== 'locked') {
+    setTrackingState('locked')
+    status()
+  }
   pos = wordNode[bestIdx]
   show(true, true, deferPublish)
   return true
@@ -1824,8 +2336,14 @@ function propose(raw) {
   }
   let next = script.slice(0, from) + insert + script.slice(to)
   if (!replace) {
-    const left = script.slice(0, from)
-    const right = script.slice(to)
+    let left = script.slice(0, from)
+    let right = script.slice(to)
+    // Keep multi-word **bold** spans balanced when removing the first or last bold word.
+    if (original.startsWith('**') && !original.endsWith('**')) {
+      right = right.replace(/^(\s*)(\S)/, '$1**$2')
+    } else if (original.endsWith('**') && !original.startsWith('**')) {
+      left = left.replace(/(\S)(\s*)$/, '$1**$2')
+    }
     const gap = [left.match(/\s*$/)[0], right.match(/^\s*/)[0]]
     next = (left.trimEnd() + gap.sort((a, b) => b.length - a.length)[0] + right.trimStart()).trim()
   }
@@ -2139,6 +2657,7 @@ function stop() {
   s?.ctx?.close?.().catch(() => {})
   s?.ws?.close?.()
   paused = false
+  setTrackingState('idle')
   resetTranscriptState()
   status()
   publish()
@@ -2424,6 +2943,7 @@ function publish(forceFull = false) {
     autoOn: autoRaf !== null,
     wpm,
     width: currentWidth,
+    trackingState,
   }
   if (includeScript) {
     payload.script = script
@@ -3427,6 +3947,7 @@ function setupReader() {
   initAudioSettings()
   initCalibrationUI()
   initScriptLibrary()
+  initKeybindUI()
   loadAliasesFromServer()
   applyTheme(currentTheme)
   applyWidth(currentWidth)
@@ -3473,9 +3994,26 @@ function setupReader() {
     revokeTakeUrl()
     cast?.close()
   })
-  $('help').onclick = () => { populateMicDevices(); $('guide').showModal(); publish() }
-  $('close').onclick = () => { $('guide').close(); publish() }
-  $('guide').onclose = () => publish()
+  $('help').onclick = () => {
+    populateMicDevices()
+    keybindCaptureAction = ''
+    modelPendingRemoveId = ''
+    renderKeybindList()
+    renderShortcutsGrid()
+    loadModels()
+    $('guide').showModal()
+    publish()
+  }
+  $('close').onclick = () => { keybindCaptureAction = ''; $('guide').close(); publish() }
+  $('guide').oncancel = e => {
+    if (keybindCaptureAction) {
+      e.preventDefault()
+      keybindCaptureAction = ''
+      renderKeybindList()
+    }
+  }
+  $('guide').onclose = () => { keybindCaptureAction = ''; publish() }
+  if ($('reanchorBtn')) $('reanchorBtn').onclick = reanchorNow
   $('edit').onclick = () => {
     area.value = script
     if ($('scriptTitle')) $('scriptTitle').value = activeScriptTitle
@@ -3591,6 +4129,20 @@ function setupReader() {
       if (e.key === 'Escape') { e.preventDefault(); cancelCountdown() }
       return
     }
+    if (keybindCaptureAction && $('guide').open) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        keybindCaptureAction = ''
+        renderKeybindList()
+        return
+      }
+      if (e.repeat) return
+      const captured = normalizeKeyFromEvent(e)
+      if (!captured) return
+      e.preventDefault()
+      assignKeybind(keybindCaptureAction, captured)
+      return
+    }
     if ($('editor').open && !$('editorWritePane')?.hidden && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault()
       $('save').click()
@@ -3601,32 +4153,24 @@ function setupReader() {
       main.classList.remove('focus')
       return
     }
-    if (e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    const norm = normalizeKeyFromEvent(e)
+    if (!norm) return
+
+    // Check user/default remappable bindings first.
+    for (const [action] of KEYBIND_LABELS) {
+      const bound = keybinds[action]
+      if (!bound || bound !== norm) continue
+      const allowRepeat = ['lineUp', 'lineDown', 'wpmUp', 'wpmDown'].includes(action)
+      if (e.repeat && !allowRepeat) return
       e.preventDefault()
-      $('edit').click()
+      executeKeybindAction(action)
       return
     }
-    if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) { applyReadAll(!readAllMode); return }
-    if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) { toggleAutoScroll(); return }
-    if (e.key === '[' && !e.metaKey && !e.ctrlKey && !e.altKey) { setWpm(wpm - 10); note(`Speed · ${wpm} WPM`); return }
-    if (e.key === ']' && !e.metaKey && !e.ctrlKey && !e.altKey) { setWpm(wpm + 10); note(`Speed · ${wpm} WPM`); return }
-    if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) { toggleCamera(); return }
-    if (e.key.toLowerCase() === 'h' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
-      toggleOrientation('mirror')
-      note(isMirrored ? 'Mirrored horizontally' : 'Normal orientation')
-      return
-    }
-    if (e.key.toLowerCase() === 'v' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
-      toggleOrientation('vertical')
-      note(isVertical ? 'Flipped vertically' : 'Normal orientation')
-      return
-    }
-    if (e.key.toLowerCase() === 't' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
-      applyOnTop(!isOnTop)
-      return
-    }
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); move(e.key === 'ArrowUp' ? -1 : 1) }
-    if (e.code === 'Space' && !e.repeat) { e.preventDefault(); if (autoRaf !== null) stopAutoScroll(); else if (session) stop(); else start() }
+
+    // Built-in generic clicker / foot pedal aliases when not explicitly rebound elsewhere.
+    if (norm === 'PageUp') { e.preventDefault(); move(-1); return }
+    if (norm === 'PageDown') { e.preventDefault(); move(1); return }
   }
 
   $('pair').onclick = pair
@@ -3952,7 +4496,7 @@ function lanRemote(token) {
         banner.hidden = true
         if (data.script !== undefined && data.script !== remoteScript) {
           remoteScript = data.script
-          remoteTokens = remoteScript.match(/\S+/g) || []
+          remoteTokens = extractSpokenPreviewTokens(remoteScript)
         }
         renderPreview(remoteScript, data.pos)
 

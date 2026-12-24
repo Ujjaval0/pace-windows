@@ -514,8 +514,31 @@ footer .icon{padding:0 8px}
 .on #status::before{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .on.paused #status{color:var(--secondary)}
 .on.paused #status::before{background:var(--secondary);box-shadow:0 0 0 3px var(--secondary-soft)}
+.on.searching #status{color:#b45309}
+[data-theme="cobalt"] .on.searching #status{color:#fbbf24}
+.on.searching #status::before{background:#d97706;box-shadow:0 0 0 3px rgba(217,119,6,.22);animation:pace-pulse 1s ease-in-out infinite}
+[data-theme="cobalt"] .on.searching #status::before{background:#fbbf24;box-shadow:0 0 0 3px rgba(251,191,36,.22)}
 .auto-on #status{color:var(--secondary)}
 .auto-on #status::before{background:var(--secondary);box-shadow:0 0 0 3px var(--secondary-soft)}
+#reanchorBtn{
+  min-height:22px;min-width:auto;padding:0 8px;border-radius:999px;
+  font:600 11px var(--font);background:rgba(217,119,6,.12);color:#b45309;
+  border:1px solid rgba(217,119,6,.32)
+}
+[data-theme="cobalt"] #reanchorBtn{background:rgba(251,191,36,.14);color:#fbbf24;border-color:rgba(251,191,36,.34)}
+#reanchorBtn:hover{background:rgba(217,119,6,.22)}
+#marker.relock-pulse{animation:marker-relock .65s ease-out}
+@keyframes marker-relock{
+  0%{transform:scaleY(1.35);box-shadow:0 0 0 0 rgba(217,45,32,.48)}
+  50%{transform:scaleY(1.1);box-shadow:0 0 0 9px rgba(217,45,32,0)}
+  100%{transform:scaleY(1);box-shadow:0 0 0 0 rgba(217,45,32,0)}
+}
+[data-theme="cobalt"] #marker.relock-pulse{animation-name:marker-relock-cobalt}
+@keyframes marker-relock-cobalt{
+  0%{transform:scaleY(1.35);box-shadow:0 0 0 0 rgba(96,165,250,.55)}
+  50%{transform:scaleY(1.1);box-shadow:0 0 0 9px rgba(96,165,250,0)}
+  100%{transform:scaleY(1);box-shadow:0 0 0 0 rgba(96,165,250,0)}
+}
 #level{width:64px;height:4px;background:var(--surface-3);display:none;border-radius:99px;overflow:hidden}
 .on #level{display:inline-block}
 #volume{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--secondary));transition:width .08s}
@@ -619,7 +642,7 @@ main.focus ~ #note{top:14px}
 .theme-chip[data-theme-choice="cobalt"][aria-pressed=true] svg{color:#60a5fa}
 .theme-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
 
-/* Compact Keycap Shortcuts Grid */
+/* Compact Keycap Shortcuts Grid & Remapper */
 .kbd-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
 .kbd-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--upcoming)}
 .kbd-keys{display:inline-flex;align-items:center;gap:3px;flex-shrink:0}
@@ -628,6 +651,44 @@ kbd{
   background:var(--surface-2);border:1px solid var(--border-strong);
   border-bottom-width:2px;border-radius:5px;padding:2px 6px;line-height:1.2
 }
+.keybind-details{border-top:1px solid var(--border);padding-top:8px;margin-top:4px}
+.keybind-details summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text);user-select:none}
+.keybind-list{display:flex;flex-direction:column;gap:5px;margin:8px 0;max-height:210px;overflow-y:auto;padding-right:2px}
+.keybind-item{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--upcoming)}
+.keybind-btn{
+  min-height:26px;min-width:86px;padding:0 9px;border-radius:7px;
+  font:600 11px var(--mono);background:var(--surface-2);color:var(--text);
+  border:1px solid var(--border-strong)
+}
+.keybind-btn:hover{background:var(--surface-3)}
+.keybind-btn.capturing{
+  background:var(--accent-soft);color:var(--accent);border-color:var(--accent);
+  box-shadow:0 0 0 2px var(--accent-soft)
+}
+
+/* Language Packs Card */
+.pack-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.pack-item{
+  background:var(--surface);border:1px solid var(--border);border-radius:10px;
+  padding:8px 10px;display:flex;flex-direction:column;gap:5px
+}
+.pack-item.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-soft)}
+.pack-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pack-title{font-size:13px;font-weight:600;color:var(--text)}
+.pack-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:11px;color:var(--muted)}
+.pack-badge{
+  padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;
+  background:var(--surface-2);color:var(--upcoming);border:1px solid var(--border);
+  text-transform:uppercase;letter-spacing:.04em
+}
+.pack-badge.active{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.pack-badge.installed{background:var(--secondary-soft);color:var(--secondary);border-color:transparent}
+.pack-badge.manual{background:rgba(217,119,6,.12);color:#b45309;border-color:transparent}
+[data-theme="cobalt"] .pack-badge.manual{background:rgba(251,191,36,.14);color:#fbbf24}
+.pack-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.pack-actions button{min-height:26px;padding:0 9px;font-size:11.5px;border-radius:7px}
+#modelsNotice{font-size:11.5px;color:var(--muted);margin:0}
+#modelsNotice.warn{color:var(--danger-text)}
 
 /* Verified Voice Command Chips */
 .cmd-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
@@ -798,7 +859,7 @@ kbd{
 </div>
 <div id="meter"><div id="bar"></div></div>
 <footer>
-<div id="signal"><div><span id="status" role="status">Mic off</span><span id="level"><span id="volume"></span></span><span id="takeClock" hidden>00:00</span><span id="paceBadge" class="pace-badge" hidden>On pace</span></div><span id="heard"></span></div>
+<div id="signal"><div><span id="status" role="status">Mic off</span><span id="level"><span id="volume"></span></span><span id="takeClock" hidden>00:00</span><span id="paceBadge" class="pace-badge" hidden>On pace</span><button id="reanchorBtn" type="button" hidden aria-label="Re-anchor speech tracking to current line">Re-anchor</button></div><span id="heard"></span></div>
 <button id="readAll" aria-pressed="false" title="Show entire script evenly lit (R)" aria-keyshortcuts="R"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Read all</span></button>
 <span class="nav-sep" aria-hidden="true"></span>
 <div class="seg width-seg" role="group" aria-label="Reading column width">
@@ -933,7 +994,7 @@ kbd{
 </div>
 <div class="settings-card">
   <h3>Shortcuts</h3>
-  <div class="kbd-grid">
+  <div id="shortcutsGrid" class="kbd-grid">
     <div class="kbd-row"><span>Mic / Auto</span><span class="kbd-keys"><kbd>Space</kbd></span></div>
     <div class="kbd-row"><span>Read all</span><span class="kbd-keys"><kbd>R</kbd></span></div>
     <div class="kbd-row"><span>Auto-scroll</span><span class="kbd-keys"><kbd>P</kbd></span></div>
@@ -944,9 +1005,23 @@ kbd{
     <div class="kbd-row"><span>Mirror</span><span class="kbd-keys"><kbd>H</kbd></span></div>
     <div class="kbd-row"><span>Flip</span><span class="kbd-keys"><kbd>V</kbd></span></div>
     <div class="kbd-row"><span>Always on top</span><span class="kbd-keys"><kbd>T</kbd></span></div>
-    <div class="kbd-row"><span>Line</span><span class="kbd-keys"><kbd>↑</kbd><kbd>↓</kbd></span></div>
+    <div class="kbd-row"><span>Line / Clicker</span><span class="kbd-keys"><kbd>↑</kbd><kbd>↓</kbd><kbd>PgUp</kbd><kbd>PgDn</kbd></span></div>
     <div class="kbd-row"><span>Exit focus</span><span class="kbd-keys"><kbd>Esc</kbd></span></div>
   </div>
+  <details id="keybindDetails" class="keybind-details">
+    <summary>Keybinds &amp; clickers</summary>
+    <p class="muted-sm" style="margin:6px 0">Click an action to assign a key, presenter clicker, or foot pedal. <kbd>Esc</kbd> cancels.</p>
+    <div id="keybindList" class="keybind-list"></div>
+    <div class="row" style="justify-content:flex-end">
+      <button id="resetKeybinds" type="button" class="small">Reset defaults</button>
+    </div>
+  </details>
+</div>
+<div id="langPacksCard" class="settings-card">
+  <div class="row"><h3>Language packs</h3><span class="muted-sm">100% local</span></div>
+  <p id="modelsNotice" hidden></p>
+  <ul id="langPackList" class="pack-list" aria-label="Speech recognition language packs"></ul>
+  <p class="muted-sm">Unverified downloads are blocked. Restart Pace after switching packs.</p>
 </div>
 <div id="voiceCmdsCard" class="settings-card">
   <h3>Voice commands · Say “Prompter” +</h3>

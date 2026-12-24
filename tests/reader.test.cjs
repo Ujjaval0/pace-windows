@@ -560,6 +560,105 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
     await remote.close()
   })
 
+  await t.test('clicker keys (PageUp/PageDown), remappable hotkeys, off-script recovery, and Language packs UI', async () => {
+    const multiLine = Array.from({ length: 12 }, (_, i) => `Line number ${i + 1} for clicker testing across multiple wrapped rows.`).join('\n\n')
+    await setScript(page, multiLine)
+
+    // Out-of-the-box presenter clicker / foot pedal support (PageDown / PageUp)
+    const posStart = await position()
+    await page.keyboard.press('PageDown')
+    const posDown = await position()
+    assert.ok(posDown > posStart, 'PageDown should advance down one line')
+    await page.keyboard.press('PageUp')
+    assert.equal(await position(), posStart, 'PageUp should move back up one line')
+
+    // Remap keybind, verify Escape cancels capture without closing #guide, conflict clear, persistence, reset
+    await page.click('#help')
+    await page.waitForSelector('#guide[open]')
+    await page.$eval('#keybindDetails', d => { d.open = true })
+    await page.click('[data-bind-action="restart"]')
+    await page.keyboard.press('Escape')
+    assert.equal(await page.evaluate(() => document.querySelector('#guide').open), true, 'Escape during capture must not close #guide')
+    assert.equal(await page.evaluate(() => keybindCaptureAction), '')
+
+    await page.click('[data-bind-action="restart"]')
+    await page.keyboard.press('p')
+    assert.equal(await page.evaluate(() => keybinds.restart), 'P')
+    assert.equal(await page.evaluate(() => keybinds.toggleAuto), '', 'Conflicting binding must be cleared')
+
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('#help')
+    assert.equal(await page.evaluate(() => keybinds.restart), 'P', 'Remapped keybind must persist after reload')
+
+    await page.click('#help')
+    await page.waitForSelector('#guide[open]')
+    await page.$eval('#keybindDetails', d => { d.open = true })
+    await page.click('#resetKeybinds')
+    assert.equal(await page.evaluate(() => keybinds.toggleAuto), 'P')
+    assert.equal(await page.evaluate(() => keybinds.restart), '')
+
+    // Language packs UI renders safely (handles either live /api/models or graceful fallback)
+    await page.waitForSelector('#langPacksCard')
+    const packsState = await page.evaluate(async () => {
+      await loadModels()
+      return {
+        packCount: document.querySelectorAll('#langPackList .pack-item').length,
+        hasNotice: !$('modelsNotice').hidden,
+        unpinnedDisabled: Array.from(document.querySelectorAll('#langPackList .pack-item'))
+          .filter(el => el.textContent.includes('Manual install'))
+          .every(el => {
+            const btn = Array.from(el.querySelectorAll('button')).find(b => b.textContent === 'Install')
+            return !btn || btn.disabled
+          }),
+        enActive: Array.from(document.querySelectorAll('#langPackList .pack-item'))
+          .some(el => el.textContent.includes('English') && el.textContent.includes('Active')),
+      }
+    })
+    assert.ok(packsState.packCount > 0 || packsState.hasNotice, 'Language packs card must render packs or offline notice')
+    if (packsState.packCount > 0) {
+      assert.equal(packsState.enActive, true, 'Bundled English pack should be marked Active')
+      assert.equal(packsState.unpinnedDisabled, true, 'Unpinned packs must have Install disabled')
+    }
+    await page.click('#close')
+
+    // Off-script recovery UX: 3+ misses -> searching + #reanchorBtn visible -> re-match -> locked + relock pulse
+    await setScript(page, 'Welcome to the studio broadcast.\n\nKeep reading smoothly on camera.\n\nThank you for watching today.')
+    await page.evaluate(() => {
+      session = { mock: true }
+      paused = false
+      missCount = 0
+      setTrackingState('locked')
+      status()
+    })
+    await say('banana giraffe submarine', true)
+    await say('telescope pancake avalanche', true)
+    await say('flamingo accordion labyrinth', true)
+    assert.equal(await page.evaluate(() => trackingState), 'searching')
+    assert.match(await page.textContent('#status'), /Searching/i)
+    assert.equal(await page.locator('#reanchorBtn').isVisible(), true)
+
+    await page.click('#reanchorBtn')
+    assert.equal(await page.evaluate(() => trackingState), 'locked')
+    assert.equal(await page.locator('#reanchorBtn').isHidden(), true)
+
+    // Re-match transition from searching -> locked triggers relock note & state
+    await say('zebra kaleidoscope meteor', true)
+    await say('volcano origami compass', true)
+    await say('penguin ukulele glacier', true)
+    assert.equal(await page.evaluate(() => trackingState), 'searching')
+    await say('welcome to the studio broadcast', true)
+    assert.equal(await page.evaluate(() => trackingState), 'locked')
+    await page.evaluate(() => {
+      session = null
+      setTrackingState('idle')
+      status()
+    })
+
+    // LAN remote preview strips raw [CUE], HOST:, ---, and **bold** markers safely
+    const stripped = await page.evaluate(() => extractSpokenPreviewTokens('HOST: Hello [SMILE] **world**!\n---\nGUEST: Welcome back.'))
+    assert.deepEqual(stripped, ['Hello', 'world!', 'Welcome', 'back.'])
+  })
+
   await t.test('QR pairing UI tabs, modal gating, no auto-close, and end-to-end LAN remote', async () => {
     await page.click('#pair')
     await page.waitForSelector('#pairing[open]')

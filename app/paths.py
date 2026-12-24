@@ -29,6 +29,16 @@ def model_dir() -> Path:
     return resource_root() / MODEL_NAME
 
 
+def models_dir() -> Path:
+    """Return the writable per-user directory storing optional language packs."""
+    return user_data_dir() / "models"
+
+
+def model_config_path() -> Path:
+    """Return the path to the active language pack configuration JSON."""
+    return user_data_dir() / "model_config.json"
+
+
 def icon_path() -> Path:
     """Return the path to the Windows application icon."""
     return resource_root() / "assets" / "pace.ico"
