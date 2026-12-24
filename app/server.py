@@ -1,0 +1,612 @@
+"""Local reader HTTP + WebSocket server for Pace on Windows."""
+from __future__ import annotations
+
+import array
+import asyncio
+import base64
+import hashlib
+import inspect
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Callable
+
+from websockets.asyncio.server import serve
+from websockets.datastructures import Headers
+from websockets.exceptions import ConnectionClosed
+from websockets.http11 import Response
+
+if __package__ is None or __package__ == "":
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from app import paths
+    from app.wireless import share
+else:
+    from . import paths
+    from .wireless import share
+
+
+CORE_HOTWORDS = ("prompter", "pause", "resume", "top", "undo")
+MAX_ALIASES = 200
+MAX_ALIAS_LEN = 32
+MAX_ALIAS_FILE_BYTES = 32 * 1024
+MAX_VOICE_CONNECTIONS = 4
+MAX_AUDIO_FRAME_BYTES = 16 * 1024
+MAX_HOTWORDS_INPUT = 100
+MAX_HOTWORD_LEN = 40
+HOTWORD_MIN_INTERVAL_SECONDS = 0.1
+WS_SEND_TIMEOUT_SECONDS = 10.0
+
+_ALIAS_WORD_RE = re.compile(r"^[a-z]{1,32}$")
+_ALIASES_LOCK = threading.Lock()
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+STOPWORDS = frozenset({
+    "the", "and", "for", "are", "but", "not", "you", "all", "can", "had",
+    "her", "was", "one", "our", "out", "day", "get", "has", "him", "his",
+    "how", "its", "may", "new", "now", "old", "see", "two", "way", "who",
+    "boy", "did", "she", "use", "from", "have", "this", "that", "with",
+    "they", "will", "what", "when", "your", "into", "more", "some", "them",
+    "then", "been", "each", "like", "just", "over", "also", "very", "here",
+})
+
+
+def _aliases_file() -> Path:
+    return paths.user_data_dir() / "aliases.json"
+
+
+def _save_aliases_locked(clean: dict[str, str]) -> dict[str, str]:
+    if len(clean) > MAX_ALIASES:
+        keys = list(clean.keys())[-MAX_ALIASES:]
+        clean = {k: clean[k] for k in keys}
+    payload = json.dumps(clean, indent=2, sort_keys=True)
+    if len(payload.encode("utf-8")) > MAX_ALIAS_FILE_BYTES:
+        raise ValueError("Alias dictionary exceeds maximum allowed size.")
+    path = _aliases_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".aliases-", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+            tmp_file.write(payload)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    return clean
+
+
+def _load_aliases_locked() -> dict[str, str]:
+    path = _aliases_file()
+    if not path.is_file():
+        return {}
+    try:
+        if path.stat().st_size > MAX_ALIAS_FILE_BYTES:
+            return {}
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return {}
+        clean: dict[str, str] = {}
+        for k, v in raw.items():
+            if not (isinstance(k, str) and isinstance(v, str)):
+                continue
+            ck = k.strip().lower()
+            cv = v.strip().lower()
+            if _ALIAS_WORD_RE.fullmatch(ck) and _ALIAS_WORD_RE.fullmatch(cv) and ck != cv:
+                clean[ck] = cv
+                if len(clean) >= MAX_ALIASES:
+                    break
+        return clean
+    except Exception:
+        return {}
+
+
+def _load_aliases() -> dict[str, str]:
+    with _ALIASES_LOCK:
+        return _load_aliases_locked()
+
+
+def _save_aliases(aliases: dict[str, str]) -> dict[str, str]:
+    clean: dict[str, str] = {}
+    if isinstance(aliases, dict):
+        for k, v in aliases.items():
+            if not (isinstance(k, str) and isinstance(v, str)):
+                continue
+            ck = k.strip().lower()
+            cv = v.strip().lower()
+            if _ALIAS_WORD_RE.fullmatch(ck) and _ALIAS_WORD_RE.fullmatch(cv) and ck != cv:
+                clean[ck] = cv
+    with _ALIASES_LOCK:
+        return _save_aliases_locked(clean)
+
+
+def _merge_and_save_aliases(incoming: dict) -> dict[str, str]:
+    with _ALIASES_LOCK:
+        merged = _load_aliases_locked()
+        if isinstance(incoming, dict):
+            for k, v in list(incoming.items())[:MAX_ALIASES]:
+                if not (isinstance(k, str) and isinstance(v, str)):
+                    continue
+                ck = k.strip().lower()
+                cv = v.strip().lower()
+                if _ALIAS_WORD_RE.fullmatch(ck) and _ALIAS_WORD_RE.fullmatch(cv) and ck != cv:
+                    merged[ck] = cv
+        return _save_aliases_locked(merged)
+
+
+class _HotwordTokenizer:
+    """Pure-Python greedy longest-match BPE tokenizer using tokens.txt."""
+
+    def __init__(self, tokens_path: Path) -> None:
+        self.vocab: set[str] = set()
+        self.max_len = 1
+        for line in tokens_path.read_text(encoding="utf-8").splitlines():
+            parts = line.strip().split()
+            if len(parts) == 2 and parts[0] not in ("<blk>", "<sos/eos>", "<unk>"):
+                self.vocab.add(parts[0])
+                if len(parts[0]) > self.max_len:
+                    self.max_len = len(parts[0])
+
+    def encode_word(self, word: str) -> str | None:
+        w = "".join(ch for ch in word.upper() if "A" <= ch <= "Z")
+        if len(w) < 3:
+            return None
+        s = "▁" + w
+        out: list[str] = []
+        i = 0
+        while i < len(s):
+            hit = None
+            for j in range(min(len(s), i + self.max_len), i, -1):
+                sub = s[i:j]
+                if sub in self.vocab:
+                    hit = sub
+                    i = j
+                    break
+            if hit is None:
+                return None
+            out.append(hit)
+        return " ".join(out) if out else None
+
+    def encode_list(self, words: list[str], limit: int = 60) -> str:
+        seen: set[str] = set()
+        encoded: list[str] = []
+        ordered = list(CORE_HOTWORDS) + [
+            w for w in words
+            if isinstance(w, str) and w.strip().lower() not in STOPWORDS
+        ]
+        for raw in ordered:
+            w = "".join(ch for ch in raw.lower() if "a" <= ch <= "z")
+            if len(w) < 3 or w in seen:
+                continue
+            seen.add(w)
+            tok = self.encode_word(w)
+            if tok:
+                encoded.append(tok)
+                if len(encoded) >= limit:
+                    break
+        return "/".join(encoded)
+
+STATIC_FILES: dict[str, tuple[str, str]] = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/pace.js": ("pace.js", "text/javascript; charset=utf-8"),
+    "/mic.js": ("mic.js", "text/javascript; charset=utf-8"),
+    "/nosleep.mp4": ("nosleep.mp4", "video/mp4"),
+}
+
+
+def _safe_print(*args, **kwargs) -> None:
+    """Print safely even when sys.stdout is None in --noconsole frozen builds."""
+    if sys.stdout is not None:
+        try:
+            print(*args, **kwargs)
+        except OSError:
+            pass
+
+
+def _format_host_port(host: str, port: int) -> str:
+    return f"[{host}]:{port}" if ":" in host and not host.startswith("[") else f"{host}:{port}"
+
+
+def _request_path(raw_path: str) -> str:
+    return (raw_path or "/").split("?", 1)[0]
+
+
+def _header_matches(actual: str | None, expected: str) -> bool:
+    return actual is not None and actual.strip().lower() == expected.lower()
+
+
+def make_response(
+    status: int,
+    reason: str,
+    body: bytes | str,
+    content_type: str = "text/plain; charset=utf-8",
+    extra_headers: dict[str, str] | None = None,
+    head_only: bool = False,
+) -> Response:
+    """Construct a websockets HTTP response supporting both UTF-8 text and binary bytes."""
+    data = body.encode("utf-8") if isinstance(body, str) else body
+    headers = Headers()
+    headers["Content-Type"] = content_type
+    headers["Content-Length"] = str(len(data))
+    headers["Cache-Control"] = "no-store"
+    headers["X-Content-Type-Options"] = "nosniff"
+    headers["Referrer-Policy"] = "no-referrer"
+    headers["X-Frame-Options"] = "DENY"
+    headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    headers["Permissions-Policy"] = "geolocation=()"
+    if extra_headers:
+        for key, value in extra_headers.items():
+            headers[key] = value
+    return Response(status, reason, headers, b"" if head_only else data)
+
+
+def inject_config(html: str, config: dict) -> tuple[str, str]:
+    """Inject ``window.PACE_CONFIG`` into HTML and return ``(html, sha256_csp_hash)``."""
+    safe_json = json.dumps(config, separators=(",", ":")).replace("<", "\\u003c")
+    payload = f"window.PACE_CONFIG={safe_json}"
+    digest = base64.b64encode(hashlib.sha256(payload.encode("utf-8")).digest()).decode("ascii")
+    tag = f"<script>{payload}</script>"
+    lower = html.lower()
+    for marker in ("</head>", "</body>", "<script"):
+        idx = lower.find(marker)
+        if idx != -1:
+            return html[:idx] + tag + html[idx:], digest
+    return tag + html, digest
+
+
+def build_csp(connect_host: str, script_sha256: str | None = None) -> str:
+    """Build a strict Content-Security-Policy header value."""
+    script_src = f"'self' 'sha256-{script_sha256}'" if script_sha256 else "'self'"
+    return (
+        f"default-src 'self'; script-src {script_src}; img-src 'self' data:; "
+        f"media-src 'self' data:; style-src 'unsafe-inline'; "
+        f"connect-src ws://{connect_host}; frame-ancestors 'none'"
+    )
+
+
+def _load_speech_engine() -> tuple[object | None, _HotwordTokenizer | None, str | None]:
+    """Load sherpa-onnx Streaming Zipformer (int8) recognizer; return ``(recognizer, error_message)``."""
+    if os.environ.get("PACE_NO_MODEL") == "1":
+        return None, None, "Speech model disabled (PACE_NO_MODEL=1)."
+    model_path = paths.model_dir()
+    required = {
+        "tokens": model_path / paths.MODEL_TOKENS,
+        "encoder": model_path / paths.MODEL_ENCODER,
+        "decoder": model_path / paths.MODEL_DECODER,
+        "joiner": model_path / paths.MODEL_JOINER,
+    }
+    missing = [name for name, p in required.items() if not p.is_file()]
+    if missing:
+        return (
+            None,
+            None,
+            f"Streaming Zipformer model incomplete at {model_path} (missing: {', '.join(missing)}). "
+            "Run scripts/setup.ps1 to download it.",
+        )
+    try:
+        import sherpa_onnx  # type: ignore[import-untyped]
+
+        recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
+            tokens=str(required["tokens"]),
+            encoder=str(required["encoder"]),
+            decoder=str(required["decoder"]),
+            joiner=str(required["joiner"]),
+            num_threads=2,
+            sample_rate=16000,
+            feature_dim=80,
+            decoding_method="modified_beam_search",
+            max_active_paths=4,
+            hotwords_score=1.8,
+            enable_endpoint_detection=True,
+            rule1_min_trailing_silence=1.8,
+            rule2_min_trailing_silence=0.6,
+            rule3_min_utterance_length=15.0,
+            provider="cpu",
+        )
+        tokenizer = _HotwordTokenizer(required["tokens"])
+        return recognizer, tokenizer, None
+    except Exception as exc:  # pragma: no cover - hardware/runtime specific
+        return None, None, f"Could not load speech model: {exc}"
+
+
+def _pcm16_to_floats(pcm_bytes: bytes) -> list[float]:
+    # Guard against odd byte counts if a client sends a truncated frame.
+    usable = len(pcm_bytes) - (len(pcm_bytes) % 2)
+    if usable <= 0:
+        return []
+    arr = array.array("h")
+    arr.frombytes(pcm_bytes[:usable])
+    inv = 1.0 / 32768.0
+    return [x * inv for x in arr]
+
+
+def _accept_audio(recognizer, stream, pcm_bytes: bytes) -> tuple[bool, str]:
+    samples = _pcm16_to_floats(pcm_bytes)
+    if samples:
+        stream.accept_waveform(16000, samples)
+    while recognizer.is_ready(stream):
+        recognizer.decode_stream(stream)
+    text = str(recognizer.get_result(stream)).strip().lower()
+    is_final = bool(recognizer.is_endpoint(stream))
+    if is_final:
+        recognizer.reset(stream)
+    return is_final, text
+
+
+def _invoke_ready_cb(cb: Callable, origin: str, port: int) -> None:
+    try:
+        params = len(inspect.signature(cb).parameters)
+    except (TypeError, ValueError):
+        params = 1
+    if params == 0:
+        cb()
+    elif params == 1:
+        cb(origin)
+    else:
+        cb(origin, port)
+
+
+async def run_server(
+    host: str = "127.0.0.1",
+    port: int = 8769,
+    stop_event: asyncio.Event | None = None,
+    ready_cb: Callable | None = None,
+) -> None:
+    """Run Pace's local reader HTTP and WebSocket server until *stop_event* is set."""
+    recognizer, hw_tokenizer, model_error = _load_speech_engine()
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pace-asr")
+    pub = paths.public_dir()
+
+    # Updated immediately after serve() binds so port=0 resolves accurately.
+    init_hp = _format_host_port(host, port)
+    bound = {"port": port, "host": init_hp, "origin": f"http://{init_hp}"}
+    active_voice: set[object] = set()
+    cast_state: dict[str, object | None] = {"ws": None, "task": None}
+    cast_lock = asyncio.Lock()
+
+    def route(conn, req):
+        expected_host = bound["host"]
+        expected_origin = bound["origin"]
+        if not _header_matches(req.headers.get("Host"), expected_host):
+            return make_response(403, "Forbidden", "Local only")
+        method = str(getattr(req, "method", "GET") or "GET").upper()
+        req_path = _request_path(req.path)
+        if req_path in ("/voice", "/cast"):
+            if method != "GET":
+                return make_response(405, "Method Not Allowed", "Method not allowed", extra_headers={"Allow": "GET"})
+            if not _header_matches(req.headers.get("Origin"), expected_origin):
+                return make_response(403, "Forbidden", "Invalid origin")
+            return None
+        if method not in ("GET", "HEAD"):
+            return make_response(405, "Method Not Allowed", "Method not allowed", extra_headers={"Allow": "GET, HEAD"})
+        head_only = method == "HEAD"
+        if req_path == "/aliases":
+            return make_response(
+                200,
+                "OK",
+                json.dumps({"aliases": _load_aliases()}),
+                content_type="application/json; charset=utf-8",
+                extra_headers={"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"},
+                head_only=head_only,
+            )
+        entry = STATIC_FILES.get(req_path)
+        if not entry:
+            return make_response(404, "Not Found", "Missing", head_only=head_only)
+        filename, content_type = entry
+        file_path = pub / filename
+        if not file_path.is_file():
+            return make_response(404, "Not Found", "Missing", head_only=head_only)
+        if req_path == "/":
+            html = file_path.read_text(encoding="utf-8")
+            html, digest = inject_config(html, {"mode": "reader", "port": bound["port"]})
+            return make_response(
+                200,
+                "OK",
+                html,
+                content_type=content_type,
+                extra_headers={"Content-Security-Policy": build_csp(expected_host, digest)},
+                head_only=head_only,
+            )
+        if content_type.startswith("text/"):
+            body: bytes | str = file_path.read_text(encoding="utf-8")
+        else:
+            body = file_path.read_bytes()
+        return make_response(
+            200,
+            "OK",
+            body,
+            content_type=content_type,
+            extra_headers={"Content-Security-Policy": build_csp(expected_host)},
+            head_only=head_only,
+        )
+
+    async def _send_ws_json(ws, payload: dict) -> None:
+        await asyncio.wait_for(ws.send(json.dumps(payload)), timeout=WS_SEND_TIMEOUT_SECONDS)
+
+    async def handle_ws(ws) -> None:
+        ws_path = _request_path(ws.request.path)
+        if ws_path == "/cast":
+            # Serialize session replacement so rapid reconnects cannot bypass the single-session cap.
+            async with cast_lock:
+                prev_ws = cast_state.get("ws")
+                prev_task = cast_state.get("task")
+                if prev_ws is not None and prev_ws is not ws:
+                    try:
+                        await prev_ws.close(1001, "Replaced by new host session")
+                    except (ConnectionClosed, OSError):
+                        pass
+                    if isinstance(prev_task, asyncio.Task) and not prev_task.done():
+                        try:
+                            await asyncio.wait_for(asyncio.shield(prev_task), timeout=4.0)
+                        except TimeoutError:
+                            prev_task.cancel()
+                        except asyncio.CancelledError:
+                            if not prev_task.cancelled():
+                                raise
+                        except Exception:
+                            pass
+                current_task = asyncio.current_task()
+                cast_state["ws"] = ws
+                cast_state["task"] = current_task
+            try:
+                await share(ws)
+            finally:
+                if cast_state.get("ws") is ws:
+                    cast_state["ws"] = None
+                    cast_state["task"] = None
+            return
+
+        if ws_path != "/voice":
+            await ws.close(1008, "Unknown path")
+            return
+
+        if recognizer is None:
+            try:
+                await _send_ws_json(ws, {"type": "error", "error": model_error or "Model unavailable."})
+            except (ConnectionClosed, TimeoutError, OSError):
+                return
+            try:
+                await ws.close(1011, "Model unavailable")
+            except (ConnectionClosed, OSError):
+                pass
+            return
+
+        if len(active_voice) >= MAX_VOICE_CONNECTIONS:
+            try:
+                await _send_ws_json(ws, {"type": "error", "error": "Too many active microphone sessions."})
+            except (ConnectionClosed, TimeoutError, OSError):
+                pass
+            try:
+                await ws.close(1013, "Too many voice connections")
+            except (ConnectionClosed, OSError):
+                pass
+            return
+
+        active_voice.add(ws)
+        loop = asyncio.get_running_loop()
+        last = ""
+        last_hw_ts = 0.0
+        try:
+            default_hw = hw_tokenizer.encode_list([]) if hw_tokenizer is not None else ""
+            stream = await loop.run_in_executor(executor, recognizer.create_stream, default_hw or None)
+            await _send_ws_json(ws, {"type": "aliases", "aliases": _load_aliases()})
+            async for data in ws:
+                if isinstance(data, str):
+                    try:
+                        msg = json.loads(data)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(msg, dict):
+                        cmd = msg.get("cmd")
+                        if cmd == "reset":
+                            await loop.run_in_executor(executor, recognizer.reset, stream)
+                            last = ""
+                        elif cmd == "hotwords" and hw_tokenizer is not None:
+                            now = time.monotonic()
+                            if now - last_hw_ts < HOTWORD_MIN_INTERVAL_SECONDS:
+                                continue
+                            raw_words = msg.get("words") or []
+                            if isinstance(raw_words, list):
+                                trimmed = [
+                                    str(w)[:MAX_HOTWORD_LEN]
+                                    for w in raw_words[:MAX_HOTWORDS_INPUT]
+                                    if isinstance(w, str)
+                                ]
+                                hw_str = hw_tokenizer.encode_list(trimmed)
+                                stream = await loop.run_in_executor(executor, recognizer.create_stream, hw_str or None)
+                                last = ""
+                                last_hw_ts = now
+                        elif cmd == "aliases_get":
+                            await _send_ws_json(ws, {"type": "aliases", "aliases": _load_aliases()})
+                        elif cmd == "aliases_save":
+                            incoming = msg.get("aliases") or {}
+                            if isinstance(incoming, dict):
+                                try:
+                                    saved = _merge_and_save_aliases(incoming)
+                                    await _send_ws_json(ws, {"type": "aliases", "aliases": saved})
+                                except ValueError as exc:
+                                    await _send_ws_json(ws, {"type": "error", "error": str(exc)})
+                        elif cmd == "aliases_clear":
+                            _save_aliases({})
+                            await _send_ws_json(ws, {"type": "aliases", "aliases": {}})
+                    continue
+                if not isinstance(data, bytes):
+                    continue
+                if len(data) > MAX_AUDIO_FRAME_BYTES:
+                    await ws.close(1009, "Audio frame too large")
+                    return
+                is_final, words = await loop.run_in_executor(executor, _accept_audio, recognizer, stream, data)
+                if is_final or words != last:
+                    await asyncio.wait_for(ws.send(json.dumps([words, is_final])), timeout=WS_SEND_TIMEOUT_SECONDS)
+                last = "" if is_final else words
+        except (ConnectionClosed, TimeoutError, OSError):
+            pass
+        finally:
+            active_voice.discard(ws)
+
+    async def _serve_loop() -> None:
+        server = await serve(
+            handle_ws,
+            host,
+            port,
+            process_request=route,
+            origins=None,
+            compression=None,
+            max_size=512 * 1024,
+            server_header=None,
+        )
+        # Inspect actual bound port in case port=0 was passed.
+        actual_port = port
+        if server.sockets:
+            actual_port = int(server.sockets[0].getsockname()[1])
+        hp = _format_host_port(host, actual_port)
+        bound["port"] = actual_port
+        bound["host"] = hp
+        bound["origin"] = f"http://{hp}"
+
+        async with server:
+            _safe_print("Pace is ready at", bound["origin"], flush=True)
+            if ready_cb is not None:
+                _invoke_ready_cb(ready_cb, bound["origin"], actual_port)
+            if stop_event is None:
+                await asyncio.Future()
+            else:
+                await stop_event.wait()
+
+    try:
+        await _serve_loop()
+    finally:
+        executor.shutdown(wait=True, cancel_futures=True)
+
+
+def main() -> None:
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    host = os.environ.get("PACE_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    if host.lower() not in _LOOPBACK_HOSTS:
+        print(
+            f"WARNING: PACE_HOST={host!r} is not loopback. "
+            "Exposing /voice, /cast, and /aliases beyond localhost is unsafe.",
+            file=sys.stderr,
+            flush=True,
+        )
+    port = int(os.environ.get("PACE_PORT", "8769"))
+    try:
+        asyncio.run(run_server(host=host, port=port))
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

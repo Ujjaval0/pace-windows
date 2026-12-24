@@ -1,0 +1,2590 @@
+'use strict'
+
+const $ = id => document.getElementById(id)
+const CONFIG = window.PACE_CONFIG || { mode: 'reader', port: Number(location.port) || 0 }
+const copy = $('copy')
+const stage = $('stage')
+const main = document.querySelector('main')
+const area = document.querySelector('#editor textarea')
+const review = $('review')
+
+const demo = `Welcome to your first take.
+Read this sentence at your own pace. The words will move with you.
+
+Take a breath. When you’re ready, keep reading.
+
+Try saying “Prompter, up” to go back one line. Then say “Prompter, down” to move forward.
+
+Tap Script to paste your own words.`
+
+let script = safeGetStorage('paceScript') || demo
+let scriptVersion = 1
+let lastSentScriptVersion = 0
+let size = Number(safeGetStorage('paceSize')) || Math.round(Math.max(28, Math.min(innerWidth * 0.055, innerHeight * 0.10, 68)))
+
+let paragraphs = []
+let pos = 0
+let words = []
+let wordNode = []
+let nodeFirstWord = []
+let nodes = []
+let lines = []
+let line = 0
+let cursorWordPos = 0
+let confirmedWordPos = 0
+let missCount = 0
+
+let paused = false
+let session = null
+let noteTimer = null
+let cast = null
+let activePairTab = 'display'
+let sessionData = null
+let connectedDevices = []
+
+function safeGetStorage(key) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+function safeSetStorage(key, value) {
+  try { localStorage.setItem(key, String(value)) } catch {}
+}
+
+const THEMES = {
+  paper: { bg: '#f6f4ef', text: '#18181b', dark: false, cursorFill: '#d92d20', cursorStroke: '#ffffff' },
+  cobalt: { bg: '#0f141c', text: '#f1f5f9', dark: true, cursorFill: '#60a5fa', cursorStroke: '#0f141c' },
+}
+let currentTheme = THEMES[safeGetStorage('paceTheme')] ? safeGetStorage('paceTheme') : 'paper'
+let currentWidth = ['lens', 'studio', 'wide'].includes(safeGetStorage('paceWidth')) ? safeGetStorage('paceWidth') : 'wide'
+let readAllMode = safeGetStorage('paceReadAll') === 'true'
+let isMirrored = false
+let isVertical = false
+let camStream = null
+let camSelfie = safeGetStorage('paceCamSelfie') !== 'false'
+let wpm = Math.max(80, Math.min(260, Number(safeGetStorage('paceWpm')) || 150))
+let autoRaf = null
+let autoLastTs = 0
+let autoScrollPos = 0
+let autoPausedByVoice = false
+let inAutoTick = false
+
+function makeArrowCursor(fill, stroke) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 28 28"><path d="M4 2l19 11.8-8.2 1.7-3.9 8.1L4 2z" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/></svg>`
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 4 2, pointer`
+}
+
+function applyTheme(name) {
+  const key = THEMES[name] ? name : 'paper'
+  currentTheme = key
+  const t = THEMES[key]
+  document.documentElement.dataset.theme = key
+  const metaTheme = document.querySelector('meta[name="theme-color"]')
+  if (metaTheme) metaTheme.setAttribute('content', t.bg)
+  safeSetStorage('paceTheme', key)
+  for (const btn of document.querySelectorAll('[data-theme-choice]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.themeChoice === key))
+  }
+  if (stage) {
+    stage.style.cursor = makeArrowCursor(t.cursorFill, t.cursorStroke)
+  }
+  try {
+    window.pywebview?.api?.set_theme?.(t.bg, t.dark, t.text)
+  } catch {}
+}
+
+function applyWidth(w) {
+  const key = ['lens', 'studio', 'wide'].includes(w) ? w : 'wide'
+  currentWidth = key
+  document.documentElement.dataset.width = key
+  safeSetStorage('paceWidth', key)
+  for (const btn of document.querySelectorAll('[data-width]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.width === key))
+  }
+  if (nodes.length) requestAnimationFrame(layout)
+}
+
+function applyReadAll(on, silent = false) {
+  readAllMode = !!on
+  safeSetStorage('paceReadAll', String(readAllMode))
+  stage?.classList.toggle('read-all', readAllMode)
+  if ($('readAll')) $('readAll').setAttribute('aria-pressed', String(readAllMode))
+  if (readAllMode) {
+    copy.style.transform = ''
+    stage.scrollTop = 0
+  } else if (lines.length) {
+    show()
+  }
+  publish()
+  if (!silent) note(readAllMode ? 'Read all · Full script lit' : 'Focus line mode')
+}
+
+function updateEditorStats() {
+  const el = $('editorStats')
+  if (!el || !area) return
+  const count = (area.value.trim().match(/\S+/g) || []).length
+  if (!count) { el.textContent = '0 words'; return }
+  const secs = Math.max(1, Math.round((count / wpm) * 60))
+  const m = Math.floor(secs / 60)
+  const s = secs % 60
+  el.textContent = `${count} word${count === 1 ? '' : 's'} · ~${m}:${String(s).padStart(2, '0')}`
+}
+
+function stopAutoScroll(keepVoicePause = false) {
+  if (!keepVoicePause) autoPausedByVoice = false
+  if (autoRaf !== null) {
+    cancelAnimationFrame(autoRaf)
+    autoRaf = null
+  }
+  main.classList.remove('auto-on')
+  if ($('autoBtn')) $('autoBtn').setAttribute('aria-pressed', 'false')
+  status()
+}
+
+function startAutoScroll(resumeExact = false) {
+  if (autoRaf !== null) return
+  autoPausedByVoice = false
+  autoLastTs = performance.now()
+  if (!resumeExact) {
+    if (readAllMode) {
+      autoScrollPos = stage.scrollTop
+    } else if (lines.length) {
+      autoScrollPos = lines[line]?.y ?? 0
+    }
+  }
+  if (readAllMode) {
+    const maxScroll = Math.max(0, stage.scrollHeight - stage.clientHeight)
+    if (maxScroll <= 0) { note('Nothing to scroll'); return }
+  } else if (!lines.length || lines.at(-1).y <= lines[0].y) {
+    note('Single line · Nothing to scroll')
+    return
+  }
+
+  main.classList.add('auto-on')
+  if ($('autoBtn')) $('autoBtn').setAttribute('aria-pressed', 'true')
+  note(`Auto-scroll · ${wpm} WPM`)
+
+  const tick = ts => {
+    if (autoRaf === null) return
+    inAutoTick = true
+    const dt = Math.min(0.1, Math.max(0, (ts - autoLastTs) / 1000))
+    autoLastTs = ts
+    const avgWordsPerLine = Math.max(3, nodes.length / Math.max(1, lines.length))
+    const lineHeight = size * 1.38
+    const pxPerSec = (wpm / 60) * (lineHeight / avgWordsPerLine)
+    autoScrollPos += pxPerSec * dt
+
+    if (readAllMode) {
+      const maxScroll = Math.max(0, stage.scrollHeight - stage.clientHeight)
+      if (autoScrollPos >= maxScroll) {
+        stage.scrollTop = maxScroll
+        inAutoTick = false
+        stopAutoScroll()
+        note('End of script')
+        return
+      }
+      stage.scrollTop = autoScrollPos
+    } else if (lines.length) {
+      const maxLine = lines.length - 1
+      const lastY = lines[maxLine].y
+      if (autoScrollPos >= lastY) {
+        pos = lines[maxLine].i
+        show()
+        inAutoTick = false
+        stopAutoScroll()
+        note('End of script')
+        return
+      }
+      copy.style.transform = 'translateY(' + (lines[0].y - autoScrollPos) + 'px)'
+      const newLine = Math.max(0, lines.findLastIndex(l => l.y <= autoScrollPos + lineHeight * 0.2))
+      if (newLine !== line) {
+        line = newLine
+        pos = lines[line].i
+        const end = lines[line + 1]?.i ?? nodes.length
+        for (let i = 0; i < nodes.length; i++) {
+          const cls = i < lines[line].i ? 'past' : i < end ? 'current' : ''
+          if (nodes[i].className !== cls) nodes[i].className = cls
+        }
+        $('bar').style.width = (100 * (pos + 1) / nodes.length) + '%'
+        publish()
+      }
+    }
+    inAutoTick = false
+    autoRaf = requestAnimationFrame(tick)
+  }
+  autoRaf = requestAnimationFrame(tick)
+  status()
+}
+
+function toggleAutoScroll() {
+  if (autoRaf !== null) {
+    stopAutoScroll()
+    note('Auto-scroll paused')
+  } else {
+    startAutoScroll()
+  }
+}
+
+function setWpm(next) {
+  wpm = Math.max(80, Math.min(260, Math.round(next / 10) * 10))
+  safeSetStorage('paceWpm', wpm)
+  if ($('wpmSlider')) $('wpmSlider').value = String(wpm)
+  if ($('wpmVal')) $('wpmVal').textContent = wpm + ' WPM'
+  updateEditorStats()
+}
+
+
+
+/* ---------- Optional Side Camera Preview ---------- */
+
+async function populateCamDevices() {
+  const select = $('camSelect')
+  if (!select || !navigator.mediaDevices?.enumerateDevices) return
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    const cams = devices.filter(d => d.kind === 'videoinput')
+    if (cams.length <= 1) { select.hidden = true; return }
+    const saved = safeGetStorage('paceCamId') || ''
+    select.replaceChildren()
+    cams.forEach((cam, idx) => {
+      const opt = document.createElement('option')
+      opt.value = cam.deviceId
+      opt.textContent = cam.label || ('Camera ' + (idx + 1))
+      select.append(opt)
+    })
+    select.value = cams.some(c => c.deviceId === saved) ? saved : cams[0].deviceId
+    select.hidden = false
+  } catch {}
+}
+
+function stopCamera(silent = false) {
+  if (camStream) {
+    camStream.getTracks().forEach(t => { try { t.stop() } catch {} })
+    camStream = null
+  }
+  const video = $('camVideo')
+  if (video) video.srcObject = null
+  if ($('camPane')) $('camPane').hidden = true
+  if ($('workspace')) $('workspace').classList.remove('cam-on')
+  if ($('camBtn')) $('camBtn').setAttribute('aria-pressed', 'false')
+  if (nodes.length) requestAnimationFrame(layout)
+  if (!silent) note('Camera off')
+}
+
+async function startCamera(deviceIdOverride) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    note('Camera not supported in this window')
+    return
+  }
+  if (camStream) stopCamera(true)
+  const preferredId = deviceIdOverride !== undefined ? deviceIdOverride : (safeGetStorage('paceCamId') || '')
+  const videoConstraints = { width: { ideal: 1280 }, height: { ideal: 720 } }
+  if (preferredId) videoConstraints.deviceId = { exact: preferredId }
+  try {
+    let stream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false })
+    } catch (err) {
+      if (preferredId && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) {
+        safeSetStorage('paceCamId', '')
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+      } else {
+        throw err
+      }
+    }
+    camStream = stream
+    const video = $('camVideo')
+    if (video) {
+      video.srcObject = stream
+      video.classList.toggle('selfie', camSelfie)
+      video.play().catch(() => {})
+    }
+    if ($('camFlip')) $('camFlip').setAttribute('aria-pressed', String(camSelfie))
+    if ($('camPane')) $('camPane').hidden = false
+    if ($('workspace')) $('workspace').classList.add('cam-on')
+    if ($('camBtn')) $('camBtn').setAttribute('aria-pressed', 'true')
+    populateCamDevices()
+    if (nodes.length) requestAnimationFrame(layout)
+    note('Camera on')
+  } catch (err) {
+    stopCamera(true)
+    const msg = err?.name === 'NotAllowedError'
+      ? 'Allow camera access in Windows privacy settings'
+      : err?.name === 'NotFoundError'
+      ? 'No camera found'
+      : 'Could not start camera · ' + (err?.name || 'error')
+    note(msg)
+  }
+}
+
+function toggleCamera() {
+  if (camStream) stopCamera()
+  else startCamera()
+}
+
+function note(msg) {
+  const el = $('note')
+  el.textContent = msg
+  el.hidden = false
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => { el.hidden = true }, 3500)
+}
+
+/* ---------- Shared Normalizer (script + ASR) ---------- */
+
+const ONES = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+  'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
+
+const ABBREVIATIONS = {
+  mr: ['mister'],
+  mrs: ['missus'],
+  ms: ['miss'],
+  dr: ['doctor'],
+  prof: ['professor'],
+}
+
+const CURRENCIES = {
+  '$': ['dollar', 'dollars'],
+  '€': ['euro', 'euros'],
+  '£': ['pound', 'pounds'],
+}
+
+const HOMOPHONES = {
+  to: 'to', two: 'to', too: 'to',
+  there: 'there', their: 'there', theyre: 'there',
+  your: 'your', youre: 'your',
+  four: 'for', for: 'for',
+  one: 'one', won: 'one',
+  write: 'right', right: 'right',
+  no: 'no', know: 'no',
+  be: 'be', bee: 'be',
+  by: 'by', buy: 'by', bye: 'by',
+  new: 'new', knew: 'new',
+}
+
+function canonical(w) {
+  return Object.hasOwn(HOMOPHONES, w) ? HOMOPHONES[w] : w
+}
+
+let personalAliases = Object.create(null)
+
+function phonetic(raw) {
+  let w = String(raw || '').toLowerCase().replace(/[^a-z]/g, '')
+  if (w.length < 2) return w
+  w = w
+    .replace(/^kn/, 'n')
+    .replace(/^wr/, 'r')
+    .replace(/^wh/, 'w')
+    .replace(/ph/g, 'f')
+    .replace(/qu/g, 'kw')
+    .replace(/th/g, 't')
+    .replace(/sh/g, 's')
+    .replace(/ch/g, 'c')
+    .replace(/dg/g, 'j')
+    .replace(/ck/g, 'k')
+    .replace(/c(?=[eiy])/g, 's')
+    .replace(/c/g, 'k')
+    .replace(/w/g, 'v')
+    .replace(/z/g, 's')
+    .replace(/b/g, 'p')
+    .replace(/d/g, 't')
+    .replace(/g/g, 'k')
+  if (w.length > 2) w = w.replace(/e$/, '')
+  const head = w[0]
+  const body = w.slice(1).replace(/[aeiouy]+/g, '').replace(/(.)\1+/g, '$1')
+  return head + body
+}
+
+function updateAliasSummary() {
+  const el = $('calSummary')
+  if (!el) return
+  const count = Object.keys(personalAliases).length
+  el.textContent = count ? `${count} personal alias${count === 1 ? '' : 'es'} learned` : 'No personal aliases yet'
+}
+
+function sendHotwords() {
+  if (session?.ws?.readyState !== 1) return
+  const unique = []
+  const seen = new Set()
+  for (const w of words) {
+    if (w.length >= 3 && !seen.has(w)) {
+      seen.add(w)
+      unique.push(w)
+      if (unique.length >= 55) break
+    }
+  }
+  for (const target of Object.values(personalAliases)) {
+    if (target.length >= 3 && !seen.has(target)) {
+      seen.add(target)
+      unique.push(target)
+      if (unique.length >= 60) break
+    }
+  }
+  try { session.ws.send(JSON.stringify({ cmd: 'hotwords', words: unique })) } catch {}
+}
+
+async function loadAliasesFromServer() {
+  if (CONFIG.mode === 'lan') return
+  try {
+    const res = await fetch('/aliases', { cache: 'no-store' })
+    if (!res.ok) return
+    const data = await res.json()
+    if (data?.aliases && typeof data.aliases === 'object') {
+      personalAliases = Object.assign(Object.create(null), data.aliases)
+      updateAliasSummary()
+    }
+  } catch {}
+}
+
+
+function numberToWords(n) {
+  if (!Number.isFinite(n) || n < 0 || n > 9999) return [String(n)]
+  n = Math.floor(n)
+  if (n === 0) return ['zero']
+  const out = []
+  if (n >= 1000) {
+    out.push(ONES[Math.floor(n / 1000)], 'thousand')
+    n %= 1000
+  }
+  if (n >= 100) {
+    out.push(ONES[Math.floor(n / 100)], 'hundred')
+    n %= 100
+  }
+  if (n >= 20) {
+    out.push(TENS[Math.floor(n / 10)])
+    if (n % 10) out.push(ONES[n % 10])
+  } else if (n > 0) {
+    out.push(ONES[n])
+  }
+  return out
+}
+
+function yearToWords(y) {
+  if (y === 2000) return ['two', 'thousand']
+  if (y > 2000 && y < 2010) return ['two', 'thousand', ONES[y - 2000]]
+  if ((y >= 1900 && y <= 1999) || (y >= 2010 && y <= 2099)) {
+    const hi = Math.floor(y / 100)
+    const lo = y % 100
+    const out = numberToWords(hi)
+    if (lo === 0) out.push('hundred')
+    else if (lo < 10) out.push('oh', ONES[lo])
+    else out.push(...numberToWords(lo))
+    return out
+  }
+  return numberToWords(y)
+}
+
+function expandSubToken(raw) {
+  // Trim outer punctuation except currency/percent symbols we interpret.
+  const stripped = raw.replace(/^[^a-zA-Z0-9$€£]+|[^a-zA-Z0-9%.,']+$/g, '')
+  if (!stripped) return []
+
+  // Abbreviations (e.g. Mr., Dr., Mrs., Ms., Prof.)
+  const abbrKey = stripped.replace(/\.+$/, '').toLowerCase()
+  if (Object.hasOwn(ABBREVIATIONS, abbrKey) && /\.$/.test(stripped)) {
+    return ABBREVIATIONS[abbrKey].slice()
+  }
+
+  // Currency (e.g. $10, $1, $12.50, €20, £5)
+  const curMatch = stripped.match(/^([$€£])(\d[\d,]*)(?:\.(\d{1,2}))?[^a-zA-Z0-9]*$/)
+  if (curMatch) {
+    const [, sym, wholeStr, decStr] = curMatch
+    const whole = Number(wholeStr.replace(/,/g, ''))
+    if (Number.isFinite(whole) && whole >= 0 && whole <= 9999) {
+      const [sing, plur] = CURRENCIES[sym]
+      const out = numberToWords(whole)
+      out.push(whole === 1 ? sing : plur)
+      if (decStr) {
+        const cents = Number(decStr.padEnd(2, '0'))
+        if (cents > 0) out.push(...numberToWords(cents), cents === 1 ? 'cent' : 'cents')
+      }
+      return out
+    }
+  }
+
+  // Percent (e.g. 50%, 100%)
+  const pctMatch = stripped.match(/^(\d[\d,]*)%[^a-zA-Z0-9]*$/)
+  if (pctMatch) {
+    const num = Number(pctMatch[1].replace(/,/g, ''))
+    if (Number.isFinite(num) && num >= 0 && num <= 9999) {
+      return [...numberToWords(num), 'percent']
+    }
+  }
+
+  // Remove commas inside digits (e.g. 1,200 -> 1200) and strip apostrophes (don't -> dont)
+  const cleaned = stripped
+    .replace(/(?<=\d),(?=\d)/g, '')
+    .replace(/['’ʼ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+
+  if (!cleaned) return []
+
+  // Pure integer 0–9999 (years 1900–2099 spoken as pairs)
+  if (/^\d+$/.test(cleaned)) {
+    const num = Number(cleaned)
+    if (num >= 0 && num <= 9999) {
+      if (cleaned.length === 4 && num >= 1900 && num <= 2099) {
+        return yearToWords(num)
+      }
+      return numberToWords(num)
+    }
+  }
+
+  return [cleaned]
+}
+
+function normalizeWord(raw) {
+  if (!raw) return []
+  const parts = String(raw).split(/[-/–—]+/)
+  const out = []
+  for (const part of parts) {
+    if (!part) continue
+    out.push(...expandSubToken(part))
+  }
+  return out
+}
+
+function normalizePhrase(input) {
+  const list = Array.isArray(input) ? input : String(input || '').trim().split(/\s+/)
+  const out = []
+  for (const tok of list) {
+    if (!tok) continue
+    out.push(...normalizeWord(tok))
+  }
+  return out
+}
+
+/* ---------- Rendering & Layout ---------- */
+
+function buildNodeWordMap() {
+  nodeFirstWord = new Array(nodes.length).fill(Math.max(0, words.length - 1))
+  let lastSeen = 0
+  for (let i = 0; i < words.length; i++) {
+    const ni = wordNode[i]
+    if (i === 0 || wordNode[i - 1] !== ni) nodeFirstWord[ni] = i
+    lastSeen = i
+  }
+  // Fill pure-punctuation nodes with the nearest upcoming word index (or last word).
+  let nextW = words.length ? words.length - 1 : 0
+  const hasWord = new Set(wordNode)
+  for (let ni = nodes.length - 1; ni >= 0; ni--) {
+    if (hasWord.has(ni)) nextW = nodeFirstWord[ni]
+    else nodeFirstWord[ni] = Math.min(nextW, lastSeen)
+  }
+}
+
+function render() {
+  copy.replaceChildren()
+  words = []
+  wordNode = []
+  nodes = []
+  paragraphs = []
+  let boundary = true
+  const hasBlankLines = /\n\s*\n/.test(script)
+  for (const [i, paragraph] of script.split(/\n/).entries()) {
+    if (i) copy.append(document.createElement('br'))
+    if (!paragraph.trim()) { boundary = true; continue }
+    if (boundary || !hasBlankLines) paragraphs.push(nodes.length)
+    boundary = false
+    for (const token of paragraph.match(/\S+/g) || []) {
+      const nodeIdx = nodes.length
+      const span = document.createElement('span')
+      span.textContent = token
+      span.dataset.i = nodeIdx
+      copy.append(span, ' ')
+      nodes.push(span)
+      const expanded = normalizeWord(token)
+      for (const w of expanded) {
+        words.push(w)
+        wordNode.push(nodeIdx)
+      }
+    }
+  }
+  buildNodeWordMap()
+  pos = 0
+  cursorWordPos = 0
+  confirmedWordPos = 0
+  missCount = 0
+  layout()
+}
+
+function layout() {
+  copy.style.fontSize = size + 'px'
+  if ($('sizeVal')) $('sizeVal').textContent = String(size)
+  const mh = Math.max(24, Math.round(size * 0.92))
+  $('marker').style.height = mh + 'px'
+  $('marker').style.marginTop = Math.round(size * 0.69 - mh / 2) + 'px'
+  lines = []
+  for (let i = 0; i < nodes.length; i++) {
+    const y = nodes[i].offsetTop
+    if (!i || y !== lines.at(-1).y) lines.push({ y, i })
+  }
+  show()
+}
+
+function show(matched = false, fromAligner = false, deferPublish = false) {
+  if (!nodes.length || !lines.length) {
+    pos = 0
+    line = 0
+    copy.style.transform = ''
+    $('bar').style.width = '0%'
+    if (!deferPublish) publish()
+    return
+  }
+  pos = Math.max(0, Math.min(nodes.length - 1, pos))
+  line = Math.max(0, lines.findLastIndex(l => l.i <= pos))
+  if (!readAllMode) copy.style.transform = 'translateY(' + (lines[0].y - lines[line].y) + 'px)'
+  const end = lines[line + 1]?.i ?? nodes.length
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]
+    const cls = i < lines[line].i ? 'past' : i < end ? (matched && i === pos ? 'matched current' : 'current') : ''
+    if (node.className !== cls) node.className = cls
+  }
+  $('bar').style.width = (100 * (pos + 1) / nodes.length) + '%'
+  if (!inAutoTick && autoRaf !== null) {
+    autoScrollPos = readAllMode ? stage.scrollTop : (lines[line]?.y ?? 0)
+  }
+  if (!fromAligner && words.length) {
+    const wi = nodeFirstWord[pos] ?? 0
+    cursorWordPos = wi
+    confirmedWordPos = wi
+    missCount = 0
+  }
+  if (!deferPublish) publish()
+}
+
+function move(n) {
+  if (!lines.length) return
+  pos = lines[Math.max(0, Math.min(lines.length - 1, line + n))].i
+  show()
+}
+
+function status() {
+  const autoOn = autoRaf !== null
+  let txt = 'Mic off'
+  if (session && autoOn) txt = paused ? `Paused · Auto ${wpm}` : `Listening · Auto ${wpm}`
+  else if (session) txt = paused ? 'Paused' : 'Listening'
+  else if (autoOn) txt = `Auto · ${wpm} WPM`
+  $('status').textContent = txt
+  main.classList.toggle('on', !!session)
+  main.classList.toggle('paused', !!session && paused)
+  main.classList.toggle('auto-on', autoOn)
+  $('start').hidden = !!session
+  $('stop').hidden = !session
+}
+
+function resetRecognizer() {
+  if (session?.ws?.readyState === 1) {
+    try { session.ws.send(JSON.stringify({ cmd: 'reset' })) } catch {}
+  }
+}
+
+function command(action, n = 1, unit = 'line') {
+  let message
+  if (action === 'pause' || action === 'resume') {
+    const wasPaused = paused
+    paused = action === 'pause'
+    if (paused && autoRaf !== null) {
+      stopAutoScroll(true)
+      autoPausedByVoice = true
+    } else if (!paused && autoPausedByVoice) {
+      startAutoScroll(true)
+    }
+    if (wasPaused && !paused) resetRecognizer()
+    message = paused ? 'Paused' : 'Resumed'
+  } else if (action === 'restart' || action === 'bottom') {
+    if (lines.length) {
+      pos = action === 'restart' ? 0 : lines.at(-1).i
+      if (readAllMode) stage.scrollTop = action === 'restart' ? 0 : stage.scrollHeight
+      show()
+    }
+    if (action === 'restart') resetRecognizer()
+    message = action === 'restart' ? 'Back to start' : 'Last line'
+  } else {
+    const delta = action === 'up' ? -n : n
+    if (unit === 'paragraph' && paragraphs.length) {
+      const current = Math.max(0, paragraphs.findLastIndex(i => i <= pos))
+      pos = paragraphs[Math.max(0, Math.min(paragraphs.length - 1, current + delta))]
+      show()
+    } else if (unit !== 'paragraph') {
+      move(delta)
+    }
+    message = n === 0 ? 'Paragraph start' : (delta < 0 ? '↑ ' : '↓ ') + n + ' ' + unit + (n === 1 ? '' : 's')
+  }
+  status()
+  publish()
+  note(message)
+}
+
+/* ---------- Voice Command Parsing ---------- */
+
+function parseCommand(raw) {
+  const s = String(raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/^(?:(?:oh|uh|um|er|ah|hmm|well|so|all|okay|ok|hey|please|can you|could you|would you|let's|lets|let us|just) )+/, '')
+    .replace(/(?: please| thanks| thank you| now| okay| ok)+$/, '')
+    .replace(/^(?:take me|bring me|scroll|jump|move|go|skip|head|return|rewind)(?: me)? /, '')
+    .replace(/^(?:all the way |back |up |down )*(?:to )?(?:the |very )*(top|bottom|beginning|end|start)(?: of (?:the |my )?script)?$/, '$1')
+    .trim()
+  if (/^(top|beginning|start|restart|start over|from the top|reset)$/.test(s)) return ['restart']
+  if (/^(bottom|end)$/.test(s)) return ['bottom']
+  if (/^(pause|stop|hold|hold on|stop scrolling|pause scrolling)$/.test(s)) return ['pause']
+  if (/^(resume|continue|keep going|start following|start scrolling)$/.test(s)) return ['resume']
+  if (/^(?:(?:back )?to (?:the )?(?:start|beginning) of (?:this|the|the current) paragraph|(?:restart|repeat|start) (?:this|the|the current) paragraph(?: over)?)$/.test(s)) {
+    return ['up', 0, 'paragraph']
+  }
+  const numbers = {
+    a: 1, one: 1, two: 2, to: 2, too: 2, three: 3, four: 4, for: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+    '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10,
+  }
+  const moveMatch = s
+    .replace(/^(?:back )?to (?:the )?(previous|next|last) /, '$1 ')
+    .replace(/^(?:back )?up /, 'up ')
+    .replace(/^(back|down|up|forward) by /, '$1 ')
+    .replace(/^(.+?) (up|down|back|forward)$/, '$2 $1')
+    .match(/^(up|back|backwards?|previous|last|down|forward[s]?|next)(?: (\w+))?(?: (lines?|paragraphs?))?$/)
+  if (!moveMatch) return null
+  let [, dir, count, unit] = moveMatch
+  if (!unit && /^(lines?|paragraphs?)$/.test(count)) { unit = count; count = null }
+  if (count && !Object.hasOwn(numbers, count)) return null
+  if (!unit && ['to', 'for'].includes(count)) return null
+  return [/^(up|back|previous|last)/.test(dir) ? 'up' : 'down', numbers[count] || 1, unit?.startsWith('paragraph') ? 'paragraph' : 'line']
+}
+
+/* ---------- Fuzzy Windowed DP Aligner ---------- */
+
+function isNearMatch(a, b) {
+  if (a.length < 4 || b.length < 4) return false
+  if (a.slice(0, 4) === b.slice(0, 4) && Math.abs(a.length - b.length) <= 2) return true
+  if (a.length >= 5 && b.length >= 5 && Math.abs(a.length - b.length) <= 1) {
+    let i = 0, j = 0, edits = 0
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue }
+      edits++
+      if (edits > 1) return false
+      if (a.length > b.length) i++
+      else if (b.length > a.length) j++
+      else { i++; j++ }
+    }
+    return edits + (a.length - i) + (b.length - j) <= 1
+  }
+  return false
+}
+
+function tokenMatchScore(a, b) {
+  if (a === b) return [2.0, 1]
+  if (Object.hasOwn(personalAliases, a) && personalAliases[a] === b) return [1.95, 1]
+  if (canonical(a) === canonical(b)) return [1.85, 1]
+  if (a.length >= 3 && b.length >= 3 && phonetic(a) === phonetic(b)) return [1.45, 0.85]
+  if (isNearMatch(a, b)) return [1.0, 0.5]
+  return [-0.8, 0]
+}
+
+// Reusable DP buffers avoid GC churn during rapid speech updates.
+let dpBuf = new Float32Array(0)
+let hitBuf = new Float32Array(0)
+
+function follow(heard, isFinal = false, deferPublish = false) {
+  if (!words.length || !lines.length) return false
+  const norm = normalizePhrase(heard)
+  if (!norm.length) return false
+  const tail = norm.slice(-10)
+  const M = tail.length
+
+  const fwdLimit = missCount >= 3 ? 220 : 100
+  const backLimit = isFinal ? (missCount >= 3 ? 24 : 12) : 0
+  const anchor = isFinal ? confirmedWordPos : cursorWordPos
+  const winStart = Math.max(0, anchor - backLimit)
+  const winEnd = Math.min(words.length - 1, cursorWordPos + fwdLimit)
+  const N = winEnd - winStart + 1
+  if (N <= 0) return false
+
+  // Local Smith-Waterman style DP: rows = tail[0..M-1], cols = words[winStart..winEnd]
+  const cols = N + 1
+  const needed = (M + 1) * cols
+  if (dpBuf.length < needed) {
+    dpBuf = new Float32Array(needed * 2)
+    hitBuf = new Float32Array(needed * 2)
+  } else {
+    dpBuf.fill(0, 0, needed)
+    hitBuf.fill(0, 0, needed)
+  }
+  const dp = dpBuf
+  const hits = hitBuf
+
+  for (let i = 1; i <= M; i++) {
+    const ti = tail[i - 1]
+    const rowOff = i * cols
+    const prevRowOff = (i - 1) * cols
+    for (let j = 1; j <= N; j++) {
+      const [mScore, mHit] = tokenMatchScore(ti, words[winStart + j - 1])
+      let best = 0
+      let bestH = 0
+      const diag = dp[prevRowOff + j - 1] + mScore
+      if (diag > best) { best = diag; bestH = hits[prevRowOff + j - 1] + mHit }
+      const left = dp[rowOff + j - 1] - 1.05
+      if (left > best) { best = left; bestH = hits[rowOff + j - 1] }
+      const up = dp[prevRowOff + j] - 0.95
+      if (up > best) { best = up; bestH = hits[prevRowOff + j] }
+
+      dp[rowOff + j] = best
+      hits[rowOff + j] = bestH
+    }
+  }
+
+  let bestScore = -Infinity
+  let bestIdx = -1
+
+  // Allow alignment to end on the last heard token OR 1-2 tokens early (handles clipped rapid words).
+  const candidateRows = M >= 4 ? [M, M - 1, M - 2] : (M >= 2 ? [M, M - 1] : [M])
+  for (const r of candidateRows) {
+    const rowPenalty = (M - r) * 0.55
+    const rowOff = r * cols
+    for (let j = 1; j <= N; j++) {
+      const raw = dp[rowOff + j] - rowPenalty
+      const h = hits[rowOff + j]
+      if (raw <= 0 || h <= 0) continue
+
+      const wordIdx = winStart + j - 1
+      const d = wordIdx - cursorWordPos
+
+      if (d < 0) {
+        if (!isFinal) continue
+        if (d >= -12) {
+          if (h < 2 || raw < 3.6) continue
+        } else {
+          if (h < 4 || raw < 7.2) continue
+        }
+      } else {
+        if (d <= 3) {
+          if (h < 1 || raw < 1.8) continue
+        } else if (d <= 12) {
+          if (h < 2 || raw < 3.0) continue
+        } else if (d <= 30) {
+          if (h < 2.5 || raw < 4.0) continue
+        } else if (d <= 100) {
+          if (h < 3.5 || raw < 5.6) continue
+        } else {
+          if (h < 4.5 || raw < 7.6) continue
+        }
+      }
+
+      const distPenalty = d >= 0 ? d * 0.02 : Math.abs(d) * 0.12
+      const score = raw - distPenalty
+      if (score > bestScore) {
+        bestScore = score
+        bestIdx = wordIdx
+      }
+    }
+  }
+
+  if (bestIdx === -1) {
+    if (isFinal || tail.length >= 2) missCount = Math.min(missCount + 1, 20)
+    return false
+  }
+
+  cursorWordPos = bestIdx
+  if (isFinal) confirmedWordPos = bestIdx
+  missCount = 0
+  pos = wordNode[bestIdx]
+  show(true, true, deferPublish)
+  return true
+}
+
+/* ---------- Voice Edits & Undo ---------- */
+
+let pending = null
+const historyStack = []
+
+function editRange(which, unit) {
+  if (!nodes.length || !lines.length) return null
+  let starts
+  if (unit === 'paragraph') starts = paragraphs
+  else if (unit === 'line') starts = lines.map(l => l.i)
+  else {
+    starts = [0]
+    const boundaries = new Set(paragraphs)
+    for (let i = 1; i < nodes.length; i++) {
+      const last = nodes[i - 1].textContent
+      if (boundaries.has(i) || (/[.!?…]["'”’)\]]*$/.test(last) && !/^(Mr|Ms|Mrs|Dr|Prof|e\.g|i\.e)\.$/i.test(last))) {
+        starts.push(i)
+      }
+    }
+  }
+  if (!starts.length) return null
+  const current = Math.max(0, starts.findLastIndex(i => i <= pos))
+  const index = current + (which === 'next' ? 1 : ['previous', 'last'].includes(which) ? -1 : 0)
+  if (index < 0 || index >= starts.length) return null
+  return [starts[index], starts[index + 1] ?? nodes.length]
+}
+
+function propose(raw) {
+  const match = raw.match(/^(remove|delete|cut out|cut|take out|get rid of|replace|change|rewrite) (?:(?:that|the) )?(?:(this|that|it|current|last|previous|next|the) )?(part|bit|line|sentence|paragraph|this|that|it)(?: out)?(?: (?:with|to|so it says) (.+))?$/)
+  if (!match) return false
+  const [, verb, which, target, dictation] = match
+  const replace = ['replace', 'change', 'rewrite'].includes(verb)
+  if (replace !== !!dictation) { note('Try “Prompter, replace this sentence with…”'); return true }
+  const unit = ['paragraph', 'line'].includes(target) ? target : 'sentence'
+  const range = editRange(which, unit)
+  if (!range) { note('No ' + (which || 'current') + ' ' + unit); return true }
+  const [first, end] = range
+  const tokens = Array.from(script.matchAll(/\S+/g))
+  if (!tokens[first] || !tokens[end - 1]) return true
+  const from = tokens[first].index
+  const to = tokens[end - 1].index + tokens[end - 1][0].length
+  const original = script.slice(from, to)
+  let insert = ''
+  if (replace) {
+    insert = dictation.replace(/\bi\b/g, 'I')
+    if (unit !== 'line' || /^[A-Z]/.test(original)) insert = insert[0].toUpperCase() + insert.slice(1)
+    insert += original.match(/[.?!]$/)?.[0] || ''
+  }
+  let next = script.slice(0, from) + insert + script.slice(to)
+  if (!replace) {
+    const left = script.slice(0, from)
+    const right = script.slice(to)
+    const gap = [left.match(/\s*$/)[0], right.match(/^\s*/)[0]]
+    next = (left.trimEnd() + gap.sort((a, b) => b.length - a.length)[0] + right.trimStart()).trim()
+  }
+  if (!next) { note('That would remove the whole script. Use Script to clear it.'); return true }
+  pending = { script: next, pos: first }
+  $('question').textContent = (replace ? 'Replace ' : 'Remove ') + unit + '?'
+  $('original').textContent = original
+  $('replacement').textContent = insert
+  $('replacement').hidden = !replace
+  $('apply').textContent = replace ? 'Replace' : 'Remove'
+  $('reviewActions').hidden = false
+  if (!review.open) review.showModal()
+  publish()
+  return true
+}
+
+function dismiss() {
+  pending = null
+  if (review.open) review.close()
+  publish()
+}
+
+function restore(state) {
+  script = state.script
+  scriptVersion++
+  safeSetStorage('paceScript', script)
+  render()
+  pos = state.pos
+  show()
+}
+
+function applyEdit() {
+  if (!pending) return
+  historyStack.push({ script, pos })
+  if (historyStack.length > 20) historyStack.shift()
+  const edit = pending
+  pending = null
+  if (review.open) review.close()
+  restore(edit)
+  $('undo').hidden = false
+  note('Saved · Say “Prompter, undo” to restore')
+}
+
+function undoEdit() {
+  if (!historyStack.length) { note('No voice edits to undo'); return false }
+  restore(historyStack.pop())
+  $('undo').hidden = !historyStack.length
+  note('Edit undone')
+  return true
+}
+
+$('apply').onclick = applyEdit
+$('keep').onclick = dismiss
+$('undo').onclick = undoEdit
+review.oncancel = dismiss
+
+/* ---------- Wake-Word & Transcript Handling ---------- */
+
+function stripFillers(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/^(?:(?:oh|uh|um|er|ah|hmm|well|so|all|okay|ok|please|can you|could you|would you|let's|lets|let us|just) )+/, '')
+    .replace(/(?: please| thanks| thank you)+$/, '')
+    .trim()
+}
+
+function handleCommand(raw, canConfirm) {
+  const clean = stripFillers(raw)
+  if (pending) {
+    if (/^(cancel|never mind|nevermind|keep it|discard)$/.test(clean)) dismiss()
+    else if (canConfirm && /^(confirm|apply|do it|save|yes)$/.test(clean)) applyEdit()
+    else $('hint').textContent = 'Say “Prompter, confirm” or “Prompter, cancel” after a pause.'
+    return
+  }
+  if (/^(undo|undo that|undo last edit|undo the last edit|put it back)$/.test(clean)) return undoEdit()
+  if (propose(clean)) return
+  const parsed = parseCommand(clean)
+  if (parsed) command(...parsed)
+  else if (clean) note('Try “Prompter, back one paragraph”')
+}
+
+const WAKE_RE = /\b(?:prompters?|prompt her|prompt or|prompt a|prompt the|promoter|romper|proctor|from her|prompted|prompt(?= (?:up|down|top|bottom|back|next|previous|forward|pause|stop|hold|resume|continue|restart|reset|undo|confirm|cancel|replace|change|remove|cut|delete|go|move|scroll|jump|line|paragraph|to)\b)|prompt to(?= (?:replace|change|remove|cut|delete|top|go|move|scroll)))\b/gi
+
+function isWakeWordInScript(fullText, matchIndex, matchText) {
+  if (!words.length) return false
+  // NEVER suppress valid commands (e.g. "Prompter, up" / "Prompter, down" even when reading the demo script).
+  const tailClean = stripFillers(fullText.slice(matchIndex + matchText.length))
+  if (tailClean) {
+    if (parseCommand(tailClean)) return false
+    if (/^(undo|undo that|undo last edit|undo the last edit|put it back|confirm|apply|do it|save|yes|cancel|never mind|nevermind|keep it|discard)\b/.test(tailClean)) return false
+    if (/^(remove|delete|cut out|cut|take out|get rid of|replace|change|rewrite)\b/.test(tailClean)) return false
+  }
+  const before = normalizePhrase(fullText.slice(0, matchIndex)).slice(-2)
+  const after = normalizePhrase(fullText.slice(matchIndex + matchText.length)).slice(0, 2)
+  if (!before.length && !after.length) return false
+
+  const start = Math.max(0, cursorWordPos - 6)
+  const end = Math.min(words.length - 1, cursorWordPos + 25)
+  for (let i = start; i <= end; i++) {
+    if (words[i] !== 'prompter') continue
+    let neighbors = 0
+    for (let k = 0; k < before.length; k++) {
+      const sw = words[i - before.length + k]
+      if (sw && canonical(sw) === canonical(before[k])) neighbors++
+    }
+    for (let k = 0; k < after.length; k++) {
+      const sw = words[i + 1 + k]
+      if (sw && canonical(sw) === canonical(after[k])) neighbors++
+    }
+    if (neighbors >= 2) return true
+    if (neighbors >= 1 && Math.abs(i - cursorWordPos) <= 4) return true
+  }
+  return false
+}
+
+function splitWakePieces(fullText) {
+  const pieces = []
+  WAKE_RE.lastIndex = 0
+  let last = 0
+  let m
+  while ((m = WAKE_RE.exec(fullText)) !== null) {
+    if (isWakeWordInScript(fullText, m.index, m[0])) continue
+    pieces.push(fullText.slice(last, m.index))
+    last = m.index + m[0].length
+  }
+  pieces.push(fullText.slice(last))
+  return pieces
+}
+
+let previous = ''
+let executedCount = 0
+let executedPartialSig = ''
+let carry = ''
+let expires = 0
+let cmdDebounce = null
+let pendingPartialKey = ''
+
+function clearCmdDebounce() {
+  clearTimeout(cmdDebounce)
+  cmdDebounce = null
+  pendingPartialKey = ''
+}
+
+function isSafePartialCommand(clean) {
+  if (!clean) return false
+  if (pending) return /^(cancel|never mind|nevermind|keep it|discard)$/.test(clean)
+  if (/^(undo|undo that|undo last edit|undo the last edit|put it back)$/.test(clean)) return true
+  return !!parseCommand(clean)
+}
+
+function resetTranscriptState() {
+  previous = ''
+  executedCount = 0
+  executedPartialSig = ''
+  carry = ''
+  expires = 0
+  clearCmdDebounce()
+}
+
+function commandDebounceMs(clean) {
+  // Execute unambiguous standalone directions almost immediately.
+  if (/^(up|down|top|bottom|restart|start over|reset|pause|stop|hold|resume|continue|undo|cancel)$/.test(clean)) return 220
+  return 420
+}
+
+function transcript(text, final) {
+  const openDialog = document.querySelector('dialog[open]')
+  if (openDialog && openDialog !== review) return
+  if (!previous && Date.now() > expires) carry = ''
+  const full = (carry + ' ' + String(text || '')).trim()
+  const pieces = splitWakePieces(full)
+  const priorPhrase = splitWakePieces(previous)[0].trim()
+  const phrase = pieces[0].trim()
+
+  if (!pending && !paused && autoRaf === null && phrase && (phrase !== priorPhrase || final)) {
+    const tokens = phrase.split(/\s+/).filter(Boolean)
+    // Single fast DP pass per recognition update with deferred publish (eliminates lag spikes).
+    const changed = follow(tokens.slice(-10), !!final, true)
+    if (changed) publish()
+  }
+
+  // Execute all completed command segments before the trailing one.
+  const numCmds = pieces.length - 1
+  for (let idx = executedCount + 1; idx < numCmds; idx++) {
+    clearCmdDebounce()
+    const raw = pieces[idx].trim()
+    const clean = stripFillers(raw)
+    if (executedPartialSig !== idx + ':' + clean) {
+      handleCommand(raw, false)
+    }
+    executedCount = idx
+    executedPartialSig = ''
+  }
+
+  if (numCmds >= 1) {
+    const lastIdx = numCmds
+    const raw = pieces[lastIdx].trim()
+    const clean = stripFillers(raw)
+    const sig = lastIdx + ':' + clean
+    if (final) {
+      clearCmdDebounce()
+      if (executedCount < lastIdx) {
+        if (raw && executedPartialSig !== sig) {
+          handleCommand(raw, pieces.length === 2)
+        }
+        executedCount = lastIdx
+      }
+    } else if (executedCount < lastIdx && isSafePartialCommand(clean) && executedPartialSig !== sig) {
+      if (pendingPartialKey !== sig) {
+        clearCmdDebounce()
+        pendingPartialKey = sig
+        cmdDebounce = setTimeout(() => {
+          cmdDebounce = null
+          pendingPartialKey = ''
+          if (executedCount < lastIdx && executedPartialSig !== sig) {
+            executedPartialSig = sig
+            executedCount = lastIdx
+            handleCommand(raw, false)
+          }
+        }, commandDebounceMs(clean))
+      }
+    } else if (!isSafePartialCommand(clean)) {
+      clearCmdDebounce()
+    }
+  } else {
+    clearCmdDebounce()
+  }
+
+  previous = full
+  if (final) {
+    carry = pieces.length > 1 && !pieces.at(-1).trim() ? 'prompter' : ''
+    expires = Date.now() + 3000
+    previous = ''
+    executedCount = 0
+    executedPartialSig = ''
+  }
+}
+
+/* ---------- Microphone & Audio Hardening ---------- */
+
+async function populateMicDevices() {
+  const select = $('micSelect')
+  if (!select || !navigator.mediaDevices?.enumerateDevices) return
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    const mics = devices.filter(d => d.kind === 'audioinput')
+    const saved = safeGetStorage('paceMicId') || ''
+    select.replaceChildren()
+    const defOpt = document.createElement('option')
+    defOpt.value = ''
+    defOpt.textContent = 'System default'
+    select.append(defOpt)
+    mics.forEach((mic, idx) => {
+      const opt = document.createElement('option')
+      opt.value = mic.deviceId
+      opt.textContent = (mic.label || ('Microphone ' + (idx + 1))).replace(/^Default - /, '')
+      select.append(opt)
+    })
+    if (saved && Array.from(select.options).some(o => o.value === saved)) {
+      select.value = saved
+    } else {
+      select.value = ''
+    }
+  } catch {}
+}
+
+function initAudioSettings() {
+  const proc = $('micProcessing')
+  if (proc) {
+    proc.checked = safeGetStorage('paceMicProcessing') === 'true'
+    proc.onchange = () => safeSetStorage('paceMicProcessing', proc.checked)
+  }
+  const select = $('micSelect')
+  if (select) {
+    select.onchange = () => safeSetStorage('paceMicId', select.value)
+  }
+  populateMicDevices()
+  navigator.mediaDevices?.addEventListener?.('devicechange', populateMicDevices)
+}
+
+async function keepReaderAwake(s) {
+  if (!s?.mic || s.lockPending || document.hidden || (s.lock && !s.lock.released)) return
+  if (!navigator.wakeLock?.request) return
+  s.lockPending = true
+  try {
+    const lock = await navigator.wakeLock.request('screen')
+    if (session !== s || document.hidden) lock.release().catch(() => {})
+    else s.lock = lock
+  } catch {
+    if (session === s && !document.hidden) note('Screen may sleep · Wake lock unavailable')
+  } finally {
+    s.lockPending = false
+  }
+}
+
+document.addEventListener('visibilitychange', () => keepReaderAwake(session))
+
+function stop() {
+  if (pending) dismiss()
+  const s = session
+  session = null
+  s?.lock?.release?.().catch(() => {})
+  s?.stream?.getTracks().forEach(t => t.stop())
+  clearInterval(s?.watch)
+  $('heard').textContent = ''
+  $('volume').style.width = '0'
+  s?.ctx?.close?.().catch(() => {})
+  s?.ws?.close?.()
+  paused = false
+  resetTranscriptState()
+  status()
+  publish()
+}
+
+async function openMicStream() {
+  const proc = Boolean($('micProcessing')?.checked)
+  const deviceId = $('micSelect')?.value || ''
+  const constraints = {
+    audio: {
+      echoCancellation: proc,
+      noiseSuppression: proc,
+      autoGainControl: proc,
+    },
+  }
+  if (deviceId) constraints.audio.deviceId = { exact: deviceId }
+  try {
+    return await navigator.mediaDevices.getUserMedia(constraints)
+  } catch (err) {
+    if (deviceId && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) {
+      safeSetStorage('paceMicId', '')
+      if ($('micSelect')) $('micSelect').value = ''
+      note('Selected mic unavailable · Using system default')
+      return await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: proc,
+          noiseSuppression: proc,
+          autoGainControl: proc,
+        },
+      })
+    }
+    throw err
+  }
+}
+
+async function start() {
+  if (session) return
+  const s = session = { ctx: new AudioContext({ sampleRate: 16000 }) }
+  status()
+  $('status').textContent = 'Starting…'
+  try {
+    await s.ctx.resume()
+    const stream = await openMicStream()
+    if (session !== s) { stream.getTracks().forEach(t => t.stop()); return }
+    s.stream = stream
+    populateMicDevices()
+    await s.ctx.audioWorklet.addModule('/mic.js')
+    if (session !== s) return
+    const ws = s.ws = new WebSocket('ws://' + location.host + '/voice')
+    const mic = s.mic = new AudioWorkletNode(s.ctx, 'mic')
+    const label = (stream.getAudioTracks()[0]?.label || 'Microphone').replace(/^Default - /, '')
+    s.lastSignal = s.lastText = Date.now()
+    $('heard').textContent = label + ' · Read the highlighted line'
+    s.watch = setInterval(() => {
+      if (Date.now() - s.lastSignal > 3500) $('heard').textContent = 'No sound · Check ' + label
+      else if (Date.now() - s.lastText > 5000) $('heard').textContent = 'Hearing sound · Read the highlighted line'
+    }, 500)
+    mic.port.onmessage = e => {
+      if (session !== s || ws.readyState !== 1) return
+      const pcm = new Int16Array(e.data)
+      let sum = 0
+      for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i]
+      const rms = Math.sqrt(sum / pcm.length) / 32768
+      if (rms > 0.001) s.lastSignal = Date.now()
+      $('volume').style.width = Math.min(100, Math.sqrt(rms) * 350) + '%'
+      ws.send(e.data)
+    }
+    ws.onopen = () => {
+      if (session !== s) return
+      keepReaderAwake(s)
+      sendHotwords()
+      // Pull the AudioWorklet graph through a muted GainNode(0) to avoid speaker feedback / Bluetooth HFP distortion.
+      const source = s.ctx.createMediaStreamSource(stream)
+      const silentSink = s.ctx.createGain()
+      silentSink.gain.value = 0
+      source.connect(mic)
+      mic.connect(silentSink)
+      silentSink.connect(s.ctx.destination)
+      status()
+      publish()
+    }
+    ws.onmessage = e => {
+      if (session !== s) return
+      let msg
+      try { msg = JSON.parse(e.data) } catch { return }
+      if (!Array.isArray(msg)) {
+        if (msg?.type === 'aliases' && msg.aliases && typeof msg.aliases === 'object') {
+          personalAliases = Object.assign(Object.create(null), msg.aliases)
+          updateAliasSummary()
+          return
+        }
+        if (msg?.error) { note(msg.error); $('heard').textContent = msg.error }
+        return
+      }
+      const [text, final] = msg
+      if (text) {
+        s.lastText = Date.now()
+        $('heard').textContent = 'Heard “' + text.split(' ').slice(-5).join(' ') + '”'
+      }
+      transcript(text, !!final)
+    }
+    ws.onerror = () => {
+      if (session === s) {
+        stop()
+        note('Could not connect to speech server. Reopen Pace on your Windows PC.')
+      }
+    }
+    ws.onclose = () => {
+      if (session === s) {
+        stop()
+        note('Lost connection. Reopen Pace on your Windows PC.')
+      }
+    }
+  } catch (err) {
+    if (session === s) {
+      stop()
+      note(err.name === 'NotAllowedError'
+        ? 'Allow microphone access in Windows privacy settings and try again.'
+        : 'Could not start microphone · ' + err.name)
+    }
+  }
+}
+
+/* ---------- Reader Orientation & Controls ---------- */
+
+function useScript(value) {
+  historyStack.length = 0
+  $('undo').hidden = true
+  script = value
+  scriptVersion++
+  safeSetStorage('paceScript', script)
+  resetTranscriptState()
+  resetRecognizer()
+  render()
+  sendHotwords()
+}
+
+function updateOrientation() {
+  const x = isMirrored ? -1 : 1
+  const y = isVertical ? -1 : 1
+  const transform = 'scale(' + x + ',' + y + ')'
+  stage.style.transform = review.style.transform = transform
+  stage.classList.toggle('mirrored', x === -1 || y === -1)
+  $('note').style.transform = 'translateX(-50%) ' + transform
+}
+
+function toggleOrientation(id) {
+  if (id === 'mirror') isMirrored = !isMirrored
+  if (id === 'vertical') isVertical = !isVertical
+  const button = $(id)
+  if (button) button.ariaPressed = String(id === 'mirror' ? isMirrored : isVertical)
+  updateOrientation()
+  publish()
+}
+
+function adjustSize(delta) {
+  size = Math.max(20, Math.min(120, size + delta))
+  safeSetStorage('paceSize', size)
+  layout()
+}
+
+/* ---------- Unified Control Action Dispatcher ---------- */
+
+function applyControlAction(action, value) {
+  const openDialog = document.querySelector('dialog[open]')
+  if (action === 'ping') return { ok: true }
+  if (action === 'load') return { ok: true, script }
+  if (action === 'confirm') {
+    if (!pending) return { ok: false, error: 'No pending edit.' }
+    applyEdit()
+    return { ok: true, message: 'Edit applied' }
+  }
+  if (action === 'cancel') {
+    if (!pending) return { ok: false, error: 'No pending edit.' }
+    dismiss()
+    return { ok: true, message: 'Edit canceled' }
+  }
+  if (action === 'mic_stop') {
+    stop()
+    return { ok: true, message: 'Mic stopped' }
+  }
+  if (openDialog === review) {
+    return { ok: false, error: 'Confirm or cancel the pending edit first.' }
+  }
+  if (openDialog) {
+    return { ok: false, error: 'Close the open dialog on the prompter first.' }
+  }
+
+  switch (action) {
+    case 'send':
+      if (typeof value !== 'string' || !value.trim()) {
+        return { ok: false, error: 'Paste a script first.' }
+      }
+      if (value.length > 250000) {
+        return { ok: false, error: 'Script is too large (max 250,000 characters).' }
+      }
+      useScript(value.trim())
+      return { ok: true, message: 'Script loaded' }
+    case 'focus':
+      main.classList.toggle('focus')
+      return { ok: true }
+    case 'mirror':
+      toggleOrientation('mirror')
+      return { ok: true }
+    case 'vertical':
+      toggleOrientation('vertical')
+      return { ok: true }
+    case 'size_up':
+      adjustSize(4)
+      return { ok: true }
+    case 'size_down':
+      adjustSize(-4)
+      return { ok: true }
+    case 'para_up':
+      command('up', 1, 'paragraph')
+      return { ok: true }
+    case 'para_down':
+      command('down', 1, 'paragraph')
+      return { ok: true }
+    case 'up':
+    case 'down':
+    case 'restart':
+    case 'bottom':
+    case 'pause':
+    case 'resume':
+      command(action)
+      return { ok: true }
+    default:
+      return { ok: false, error: 'Unknown action: ' + action }
+  }
+}
+
+/* ---------- Host /cast Publishing & Pairing Dialog ---------- */
+
+function publish(forceFull = false) {
+  if (CONFIG.mode === 'lan' || cast?.readyState !== 1) return
+  const includeScript = forceFull || scriptVersion !== lastSentScriptVersion
+  const payload = {
+    type: 'state',
+    scriptVersion,
+    pos,
+    matched: !!nodes[pos]?.classList.contains('matched'),
+    listening: !!session,
+    paused,
+    mirror: isMirrored,
+    vertical: isVertical,
+    size,
+    edit: pending ? [$('question').textContent, $('original').textContent, $('replacement').textContent] : null,
+    dialogOpen: !!document.querySelector('dialog[open]'),
+    readAll: readAllMode,
+  }
+  if (includeScript) {
+    payload.script = script
+    lastSentScriptVersion = scriptVersion
+  }
+  try { cast.send(JSON.stringify(payload)) } catch {}
+}
+
+function renderPairTab() {
+  const isDisplay = activePairTab === 'display'
+  $('tabDisplay').setAttribute('aria-selected', String(isDisplay))
+  $('tabRemote').setAttribute('aria-selected', String(!isDisplay))
+  $('qrRoleHint').textContent = isDisplay
+    ? 'Read-only view for a phone, tablet, or second screen.'
+    : 'Touch remote with line controls and script editor.'
+  if (!sessionData) {
+    $('qr').hidden = true
+    $('address').textContent = ''
+    $('copyUrl').disabled = true
+    $('regenQr').disabled = true
+    return
+  }
+  const url = isDisplay ? sessionData.displayUrl : sessionData.remoteUrl
+  const qr = isDisplay ? sessionData.displayQr : sessionData.remoteQr
+  if (url && qr) {
+    $('qr').src = qr
+    $('qr').hidden = false
+    $('address').textContent = url
+    $('copyUrl').disabled = false
+    $('regenQr').disabled = false
+  } else {
+    $('qr').hidden = true
+    $('address').textContent = ''
+    $('copyUrl').disabled = true
+    $('regenQr').disabled = true
+  }
+}
+
+function renderIpOptions() {
+  const ips = sessionData?.ips || []
+  const row = $('ipRow')
+  const select = $('ipSelect')
+  if (ips.length <= 1) {
+    row.hidden = true
+    return
+  }
+  row.hidden = false
+  select.replaceChildren()
+  for (const entry of ips) {
+    const opt = document.createElement('option')
+    opt.value = entry.ip
+    opt.textContent = (entry.label || entry.ip) + (entry.label && !entry.label.includes(entry.ip) ? ' (' + entry.ip + ')' : '')
+    if (entry.ip === sessionData.ip) opt.selected = true
+    select.append(opt)
+  }
+}
+
+function setPairLabel(text) {
+  const target = $('pair')?.querySelector('span') || $('pair')
+  if (target) target.textContent = text
+}
+
+function renderDevices() {
+  const list = $('deviceList')
+  const count = connectedDevices.length
+  $('deviceCount').textContent = count + ' connected'
+  if (cast?.readyState === 1) {
+    setPairLabel(count ? 'Wireless (' + count + ')' : 'Wireless …')
+    $('pair').ariaPressed = 'true'
+  }
+  list.replaceChildren()
+  if (!count) {
+    const li = document.createElement('li')
+    li.className = 'dev-empty'
+    li.textContent = 'No devices connected yet.'
+    list.append(li)
+    return
+  }
+  for (const dev of connectedDevices) {
+    const li = document.createElement('li')
+    const badge = document.createElement('span')
+    badge.className = 'badge ' + (dev.role === 'remote' ? 'remote' : 'display')
+    badge.textContent = dev.role === 'remote' ? 'Remote' : 'Display'
+    const meta = document.createElement('span')
+    meta.className = 'dev-meta'
+    const uaShort = shortenUa(dev.ua || '')
+    meta.textContent = dev.ip + (uaShort ? ' · ' + uaShort : '')
+    meta.title = dev.ua || dev.ip
+    const kickBtn = document.createElement('button')
+    kickBtn.type = 'button'
+    kickBtn.className = 'small danger'
+    kickBtn.textContent = 'Kick'
+    kickBtn.onclick = () => {
+      if (cast?.readyState === 1) {
+        cast.send(JSON.stringify({ type: 'kick', clientId: dev.id }))
+      }
+    }
+    li.append(badge, meta, kickBtn)
+    list.append(li)
+  }
+}
+
+function shortenUa(ua) {
+  if (!ua) return ''
+  if (/iPhone/i.test(ua)) return 'iPhone'
+  if (/iPad/i.test(ua)) return 'iPad'
+  if (/Android/i.test(ua)) return 'Android'
+  if (/Edg\//i.test(ua)) return 'Edge'
+  if (/Chrome\//i.test(ua)) return 'Chrome'
+  if (/Firefox\//i.test(ua)) return 'Firefox'
+  if (/Safari\//i.test(ua)) return 'Safari'
+  return ua.slice(0, 22)
+}
+
+function pair() {
+  if (!$('pairing').open) $('pairing').showModal()
+  if (cast) return
+  $('pairStatus').textContent = 'Opening wireless server…'
+  sessionData = null
+  connectedDevices = []
+  renderPairTab()
+  renderDevices()
+  const ws = cast = new WebSocket('ws://' + location.host + '/cast')
+  ws.onmessage = e => {
+    let data
+    try { data = JSON.parse(e.data) } catch { return }
+    if (data.type === 'error' || (data.error && !data.type)) {
+      const msg = data.error || 'Wireless error'
+      note(msg)
+      $('pairStatus').textContent = msg
+      return
+    }
+    if (data.type === 'session') {
+      sessionData = data
+      renderIpOptions()
+      renderPairTab()
+      $('pairStatus').textContent = 'Scan a QR code on the same trusted Wi-Fi.'
+      setPairLabel(connectedDevices.length ? 'Wireless (' + connectedDevices.length + ')' : 'Wireless …')
+      $('pair').ariaPressed = 'true'
+      publish(true)
+      return
+    }
+    if (data.type === 'devices') {
+      connectedDevices = Array.isArray(data.devices) ? data.devices : []
+      renderDevices()
+      $('pairStatus').textContent = connectedDevices.length
+        ? connectedDevices.length + ' device' + (connectedDevices.length === 1 ? '' : 's') + ' connected'
+        : 'Scan a QR code on the same trusted Wi-Fi.'
+      return
+    }
+    if (data.type === 'command') {
+      const res = applyControlAction(data.action, data.value)
+      if (ws.readyState === 1) {
+        const ack = {
+          type: 'ack',
+          clientId: data.clientId,
+          requestId: data.requestId,
+          ok: res.ok,
+        }
+        if (res.error) ack.error = res.error
+        if (data.action === 'load') ack.script = script
+        ws.send(JSON.stringify(ack))
+      }
+      return
+    }
+  }
+  ws.onclose = () => {
+    if (cast !== ws) return
+    cast = null
+    sessionData = null
+    connectedDevices = []
+    setPairLabel('Wireless')
+    $('pair').ariaPressed = 'false'
+    renderPairTab()
+    renderIpOptions()
+    renderDevices()
+    if ($('pairStatus').textContent === 'Opening wireless server…') {
+      $('pairStatus').textContent = 'Could not start sharing'
+    } else {
+      $('pairStatus').textContent = 'Sharing stopped.'
+    }
+  }
+}
+
+/* ---------- Keep Awake Helper for LAN Display / Remote ---------- */
+
+function setupKeepAwake(btn) {
+  if (!btn) return
+  const video = $('nosleepVideo')
+  let wakeLock = null
+  let active = false
+
+  // Always offer the pill on LAN over insecure HTTP, or when wake lock API exists on LAN.
+  btn.hidden = false
+
+  function updateBtn() {
+    btn.ariaPressed = String(active)
+    btn.textContent = active ? 'Awake ✓' : 'Keep awake'
+  }
+
+  async function enable() {
+    if (window.isSecureContext && navigator.wakeLock?.request) {
+      try {
+        wakeLock = await navigator.wakeLock.request('screen')
+        wakeLock.addEventListener?.('release', () => {
+          if (active && document.hidden) return
+          active = false
+          updateBtn()
+        })
+        active = true
+        updateBtn()
+        return
+      } catch {}
+    }
+    if (video) {
+      try {
+        video.hidden = false
+        video.muted = true
+        video.playsInline = true
+        await video.play()
+        active = true
+        updateBtn()
+        return
+      } catch {
+        video.hidden = true
+        note('Tap again to keep the screen awake.')
+      }
+    }
+  }
+
+  function disable() {
+    active = false
+    wakeLock?.release?.().catch(() => {})
+    wakeLock = null
+    if (video) {
+      try { video.pause() } catch {}
+      video.hidden = true
+    }
+    updateBtn()
+  }
+
+  btn.onclick = () => { if (active) disable(); else enable() }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && active && window.isSecureContext && navigator.wakeLock?.request && (!wakeLock || wakeLock.released)) {
+      enable()
+    }
+  })
+}
+
+/* ---------- Local PC Reader Setup ---------- */
+
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pace-local-v1') : null
+
+
+/* ---------- Personal Voice Calibration & Feedback ---------- */
+
+const CAL_LINES = [
+  'Welcome to your studio broadcast.',
+  'Read naturally at your own pace.',
+  'Very good video works well with bright light.',
+  'Take a brief pause between paragraphs.',
+  'The people watching want clear words.',
+  'Prompter pause then prompter resume.',
+]
+
+let calState = null
+
+function alignPairsForCalibration(expectedTokens, heardTokens) {
+  let exact = 0
+  let phon = 0
+  const pairs = []
+  const usedHeard = new Set()
+  for (let i = 0; i < expectedTokens.length; i++) {
+    const exp = expectedTokens[i]
+    let found = -1
+    for (let d = 0; d <= 2; d++) {
+      for (const idx of [i + d, i - d]) {
+        if (idx < 0 || idx >= heardTokens.length || usedHeard.has(idx)) continue
+        if (heardTokens[idx] === exp) { found = idx; break }
+      }
+      if (found !== -1) break
+    }
+    if (found !== -1) {
+      usedHeard.add(found)
+      exact++
+      continue
+    }
+    for (let d = 0; d <= 2; d++) {
+      for (const idx of [i + d, i - d]) {
+        if (idx < 0 || idx >= heardTokens.length || usedHeard.has(idx)) continue
+        const h = heardTokens[idx]
+        if (canonical(h) === canonical(exp) || (h.length >= 3 && exp.length >= 3 && (phonetic(h) === phonetic(exp) || isNearMatch(h, exp)))) {
+          found = idx
+          break
+        }
+      }
+      if (found !== -1) break
+    }
+    if (found !== -1) {
+      usedHeard.add(found)
+      phon++
+      const h = heardTokens[found]
+      if (h !== exp && canonical(h) !== canonical(exp) && /^[a-z]{3,}$/.test(h) && /^[a-z]{3,}$/.test(exp)) {
+        pairs.push([h, exp])
+      }
+    }
+  }
+  return { exact, phon, total: expectedTokens.length, pairs }
+}
+
+function stopCalibrationAudio() {
+  if (!calState) return
+  const st = calState
+  st.stream?.getTracks().forEach(t => { try { t.stop() } catch {} })
+  st.ctx?.close?.().catch(() => {})
+  st.ws?.close?.()
+  st.active = false
+}
+
+function showCalLine(idx) {
+  if (!calState) return
+  calState.idx = idx
+  calState.currentHeard = ''
+  calState.accumulated = []
+  $('calStep').textContent = `Line ${idx + 1} of ${CAL_LINES.length}`
+  $('calSentence').textContent = CAL_LINES[idx]
+  $('calHeard').textContent = 'Listening…'
+  $('calNext').hidden = idx >= CAL_LINES.length - 1
+  $('calFinish').hidden = idx < CAL_LINES.length - 1
+  if (calState.ws?.readyState === 1) {
+    const lineWords = normalizePhrase(CAL_LINES[idx])
+    calState.ws.send(JSON.stringify({ cmd: 'hotwords', words: lineWords }))
+    calState.ws.send(JSON.stringify({ cmd: 'reset' }))
+  }
+}
+
+function sendAliasCommand(payload) {
+  try {
+    const ws = new WebSocket('ws://' + location.host + '/voice')
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      try { ws.close() } catch {}
+    }
+    const timer = setTimeout(finish, 2000)
+    ws.onopen = () => {
+      try { ws.send(JSON.stringify(payload)) } catch { finish() }
+    }
+    ws.onmessage = e => {
+      let msg
+      try { msg = JSON.parse(e.data) } catch { return }
+      if (msg?.type === 'aliases' || msg?.type === 'error') {
+        if (msg.type === 'aliases' && msg.aliases && typeof msg.aliases === 'object') {
+          personalAliases = Object.assign(Object.create(null), msg.aliases)
+          updateAliasSummary()
+        } else if (msg.type === 'error' && msg.error) {
+          note(msg.error)
+        }
+        finish()
+      }
+    }
+    ws.onerror = finish
+    ws.onclose = finish
+  } catch {}
+}
+
+function finishCalibration() {
+  if (!calState) return
+  const finalTxt = [...calState.accumulated, calState.currentHeard].join(' ').trim()
+  calState.recorded[calState.idx] = finalTxt
+  const peak = calState.maxPeak
+  const avgRms = calState.rmsCount ? calState.rmsSum / calState.rmsCount : 0
+  const recorded = calState.recorded.slice()
+  stopCalibrationAudio()
+
+  let exact = 0
+  let phon = 0
+  let total = 0
+  const learned = {}
+  const examples = []
+  for (let i = 0; i < CAL_LINES.length; i++) {
+    const exp = normalizePhrase(CAL_LINES[i])
+    const hrd = normalizePhrase(recorded[i] || '')
+    const res = alignPairsForCalibration(exp, hrd)
+    exact += res.exact
+    phon += res.phon
+    total += res.total
+    for (const [h, e] of res.pairs) {
+      learned[h] = e
+      if (examples.length < 12) examples.push(`${h} → ${e}`)
+    }
+  }
+  const accPct = total ? Math.round(((exact + phon * 0.85) / total) * 100) : 0
+  $('calAcc').textContent = accPct + '%'
+
+  const tips = []
+  if (peak > 0.96) tips.push('Audio is clipping — lower Windows mic volume or step back slightly.')
+  else if (avgRms < 0.012) tips.push('Mic level is quite low — speak closer or raise input gain.')
+  else tips.push('Mic volume looks healthy.')
+  if (exact === total) tips.push('Great clarity — every word matched directly.')
+  else if (examples.length) tips.push(`Saved ${Object.keys(learned).length} sound correction${Object.keys(learned).length === 1 ? '' : 's'} for your voice.`)
+  else tips.push('Enunciate word endings slightly on short trigger words.')
+
+  $('calFeedback').textContent = tips.join(' ')
+  const list = $('calAliasList')
+  list.replaceChildren()
+  const entries = Object.entries({ ...personalAliases, ...learned })
+  if (!entries.length) {
+    const li = document.createElement('li')
+    li.className = 'empty'
+    li.textContent = 'No corrections needed yet.'
+    list.append(li)
+  } else {
+    for (const [h, e] of entries.slice(-16)) {
+      const li = document.createElement('li')
+      li.textContent = `${h} → ${e}`
+      list.append(li)
+    }
+  }
+
+  $('calRunBox').hidden = true
+  $('calResults').hidden = false
+
+  if (Object.keys(learned).length) {
+    personalAliases = Object.assign(Object.create(null), personalAliases, learned)
+    updateAliasSummary()
+    sendAliasCommand({ cmd: 'aliases_save', aliases: learned })
+    sendHotwords()
+  }
+}
+
+async function startCalibration() {
+  if (session) stop()
+  if (calState) stopCalibrationAudio()
+  if (autoRaf !== null) stopAutoScroll()
+  $('calRunBox').hidden = false
+  $('calResults').hidden = true
+  $('calStart').hidden = true
+  $('calPeakBadge').textContent = 'Connecting…'
+  const st = calState = {
+    active: true, idx: 0, recorded: new Array(CAL_LINES.length).fill(''),
+    accumulated: [], currentHeard: '', maxPeak: 0, rmsSum: 0, rmsCount: 0,
+  }
+  try {
+    st.ctx = new AudioContext({ sampleRate: 16000 })
+    await st.ctx.resume()
+    if (!st.active) { stopCalibrationAudio(); return }
+    const stream = await openMicStream()
+    if (!st.active) { stream.getTracks().forEach(t => { try { t.stop() } catch {} }); stopCalibrationAudio(); return }
+    st.stream = stream
+    await st.ctx.audioWorklet.addModule('/mic.js')
+    if (!st.active) { stopCalibrationAudio(); return }
+    const ws = st.ws = new WebSocket('ws://' + location.host + '/voice')
+    const mic = new AudioWorkletNode(st.ctx, 'mic')
+    mic.port.onmessage = e => {
+      if (!st.active || ws.readyState !== 1) return
+      const pcm = new Int16Array(e.data)
+      let sum = 0
+      let pk = 0
+      for (let i = 0; i < pcm.length; i++) {
+        const v = Math.abs(pcm[i]) / 32768
+        if (v > pk) pk = v
+        sum += v * v
+      }
+      const rms = Math.sqrt(sum / pcm.length)
+      if (pk > st.maxPeak) st.maxPeak = pk
+      if (rms > 0.005) { st.rmsSum += rms; st.rmsCount++ }
+      $('calMeterBar').style.width = Math.min(100, Math.sqrt(rms) * 340) + '%'
+      $('calPeakBadge').textContent = pk > 0.96 ? 'Too loud' : rms > 0.005 ? 'Listening' : 'Quiet'
+      ws.send(e.data)
+    }
+    ws.onopen = () => {
+      if (!st.active) return
+      const src = st.ctx.createMediaStreamSource(st.stream)
+      const sink = st.ctx.createGain()
+      sink.gain.value = 0
+      src.connect(mic)
+      mic.connect(sink)
+      sink.connect(st.ctx.destination)
+      showCalLine(0)
+    }
+    ws.onmessage = e => {
+      if (!st.active) return
+      let msg
+      try { msg = JSON.parse(e.data) } catch { return }
+      if (!Array.isArray(msg)) {
+        if (msg?.type === 'error' && msg.error) {
+          stopCalibrationAudio()
+          $('calStart').hidden = false
+          $('calPeakBadge').textContent = 'Unavailable'
+          $('calHeard').textContent = msg.error
+          note(msg.error)
+        }
+        return
+      }
+      const [txt, isFinal] = msg
+      if (isFinal && txt) {
+        st.accumulated.push(txt)
+        st.currentHeard = ''
+      } else {
+        st.currentHeard = txt || ''
+      }
+      const preview = [...st.accumulated, st.currentHeard].join(' ').trim()
+      if (preview) $('calHeard').textContent = 'Heard: “' + preview + '”'
+    }
+    ws.onerror = () => {
+      if (!st.active) return
+      stopCalibrationAudio()
+      $('calStart').hidden = false
+      $('calPeakBadge').textContent = 'Error'
+      note('Could not connect to speech server.')
+    }
+    ws.onclose = () => {
+      if (!st.active) return
+      stopCalibrationAudio()
+      $('calStart').hidden = false
+      $('calPeakBadge').textContent = 'Disconnected'
+    }
+  } catch (err) {
+    stopCalibrationAudio()
+    $('calStart').hidden = false
+    note('Could not start calibration · ' + (err?.name || 'error'))
+  }
+}
+
+function initCalibrationUI() {
+  if (!$('openCalibrate')) return
+  $('openCalibrate').onclick = () => {
+    $('guide').close()
+    $('calRunBox').hidden = false
+    $('calResults').hidden = true
+    $('calStart').hidden = false
+    $('calNext').hidden = true
+    $('calFinish').hidden = true
+    $('calStep').textContent = `Line 1 of ${CAL_LINES.length}`
+    $('calSentence').textContent = CAL_LINES[0]
+    $('calHeard').textContent = 'Click Start check and read each line naturally.'
+    $('calMeterBar').style.width = '0'
+    $('calPeakBadge').textContent = 'Ready'
+    $('calibrate').showModal()
+  }
+  const closeCal = () => {
+    stopCalibrationAudio()
+    $('calibrate').close()
+  }
+  $('calClose').onclick = closeCal
+  $('calibrate').oncancel = () => stopCalibrationAudio()
+  $('calStart').onclick = startCalibration
+  $('calRestart').onclick = startCalibration
+  $('calNext').onclick = () => {
+    if (!calState) return
+    calState.recorded[calState.idx] = [...calState.accumulated, calState.currentHeard].join(' ').trim()
+    showCalLine(calState.idx + 1)
+  }
+  $('calFinish').onclick = finishCalibration
+  $('calResetAliases').onclick = () => {
+    personalAliases = Object.create(null)
+    updateAliasSummary()
+    sendAliasCommand({ cmd: 'aliases_clear' })
+    const list = $('calAliasList')
+    list.replaceChildren()
+    const li = document.createElement('li')
+    li.className = 'empty'
+    li.textContent = 'Cleared. Run calibration anytime.'
+    list.append(li)
+    note('Personal aliases cleared')
+  }
+}
+
+function setupReader() {
+  initAudioSettings()
+  initCalibrationUI()
+  loadAliasesFromServer()
+  applyTheme(currentTheme)
+  applyWidth(currentWidth)
+  applyReadAll(readAllMode, true)
+  setWpm(wpm)
+  for (const btn of document.querySelectorAll('[data-theme-choice]')) {
+    btn.onclick = () => applyTheme(btn.dataset.themeChoice)
+  }
+  for (const btn of document.querySelectorAll('[data-width]')) {
+    btn.onclick = () => applyWidth(btn.dataset.width)
+  }
+  if ($('readAll')) $('readAll').onclick = () => applyReadAll(!readAllMode)
+  if ($('autoBtn')) $('autoBtn').onclick = toggleAutoScroll
+  if ($('wpmSlider')) $('wpmSlider').oninput = e => setWpm(Number(e.target.value))
+  if (area) area.addEventListener('input', updateEditorStats)
+  $('start').onclick = start
+  $('stop').onclick = stop
+  window.addEventListener('pagehide', () => { stop(); stopCalibrationAudio(); stopCamera(true); cast?.close() })
+  $('help').onclick = () => { populateMicDevices(); $('guide').showModal(); publish() }
+  $('close').onclick = () => { $('guide').close(); publish() }
+  $('guide').onclose = () => publish()
+  $('edit').onclick = () => { area.value = script; updateEditorStats(); $('editor').showModal(); area.select(); publish() }
+  $('cancel').onclick = () => { $('editor').close(); publish() }
+  $('editor').onclose = () => publish()
+  $('clear').onclick = () => { area.value = ''; area.focus() }
+  $('save').onclick = () => {
+    useScript(area.value.trim() || demo)
+    $('editor').close()
+    publish()
+  }
+  $('reset').onclick = () => command('restart')
+
+  if ($('camBtn')) $('camBtn').onclick = toggleCamera
+  if ($('camClose')) $('camClose').onclick = () => stopCamera()
+  if ($('camFlip')) {
+    $('camFlip').setAttribute('aria-pressed', String(camSelfie))
+    $('camFlip').onclick = () => {
+      camSelfie = !camSelfie
+      safeSetStorage('paceCamSelfie', String(camSelfie))
+      $('camVideo')?.classList.toggle('selfie', camSelfie)
+      $('camFlip').setAttribute('aria-pressed', String(camSelfie))
+    }
+  }
+  if ($('camSelect')) {
+    $('camSelect').onchange = e => {
+      const id = e.target.value
+      safeSetStorage('paceCamId', id)
+      if (camStream) startCamera(id)
+    }
+  }
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (camStream) populateCamDevices() })
+  updateOrientation()
+
+  for (const [id, delta] of [['larger', 4], ['smaller', -4]]) {
+    $(id).onclick = () => adjustSize(delta)
+  }
+  $('focus').onclick = () => main.classList.add('focus')
+
+  let pointerY = 0
+  stage.onpointerdown = e => { pointerY = e.clientY }
+  stage.onpointerup = e => {
+    const diff = (pointerY - e.clientY) * (isVertical ? -1 : 1)
+    if (!readAllMode && Math.abs(diff) > 25) move(Math.sign(diff) * Math.max(1, Math.round(Math.abs(diff) / (size * 1.36))))
+    else if (main.classList.contains('focus')) main.classList.remove('focus')
+    else if (e.target.dataset.i !== undefined && Math.abs(diff) <= 10) { pos = Number(e.target.dataset.i); show() }
+  }
+  let wheel = 0
+  stage.onwheel = e => { if (readAllMode) { stopAutoScroll(); return } wheel += e.deltaY; if (Math.abs(wheel) > 65) { move(Math.sign(wheel)); wheel = 0 } }
+
+  window.onkeydown = e => {
+    if ($('editor').open && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault()
+      $('save').click()
+      return
+    }
+    if (document.querySelector('dialog[open]')) return
+    if (e.key === 'Escape') {
+      main.classList.remove('focus')
+      return
+    }
+    if (e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+      e.preventDefault()
+      $('edit').click()
+      return
+    }
+    if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) { applyReadAll(!readAllMode); return }
+    if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) { toggleAutoScroll(); return }
+    if (e.key === '[' && !e.metaKey && !e.ctrlKey && !e.altKey) { setWpm(wpm - 10); note(`Speed · ${wpm} WPM`); return }
+    if (e.key === ']' && !e.metaKey && !e.ctrlKey && !e.altKey) { setWpm(wpm + 10); note(`Speed · ${wpm} WPM`); return }
+    if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) { toggleCamera(); return }
+    if (e.key.toLowerCase() === 'v' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+      toggleOrientation('vertical')
+      note(isVertical ? 'Flipped vertically' : 'Normal orientation')
+      return
+    }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); move(e.key === 'ArrowUp' ? -1 : 1) }
+    if (e.code === 'Space' && !e.repeat) { e.preventDefault(); if (autoRaf !== null) stopAutoScroll(); else if (session) stop(); else start() }
+  }
+
+  $('pair').onclick = pair
+  $('donePair').onclick = () => { $('pairing').close(); publish() }
+  $('pairing').onclose = () => publish()
+  $('unpair').onclick = () => { cast?.close(); $('pairing').close() }
+  $('tabDisplay').onclick = () => { activePairTab = 'display'; renderPairTab() }
+  $('tabRemote').onclick = () => { activePairTab = 'remote'; renderPairTab() }
+  $('ipSelect').onchange = () => {
+    if (cast?.readyState === 1) {
+      cast.send(JSON.stringify({ type: 'set_ip', ip: $('ipSelect').value }))
+    }
+  }
+  $('regenQr').onclick = () => {
+    if (cast?.readyState === 1) {
+      cast.send(JSON.stringify({ type: 'regenerate', role: activePairTab }))
+    }
+  }
+  $('copyUrl').onclick = async () => {
+    const url = $('address').textContent
+    if (!url) return
+    try {
+      await navigator.clipboard.writeText(url)
+    } catch {
+      const tmp = document.createElement('textarea')
+      tmp.value = url
+      document.body.append(tmp)
+      tmp.select()
+      try { document.execCommand('copy') } catch {}
+      tmp.remove()
+    }
+    const prev = $('copyUrl').textContent
+    $('copyUrl').textContent = 'Copied!'
+    setTimeout(() => { $('copyUrl').textContent = prev }, 1500)
+  }
+
+  const stageCursor = $('stageCursor')
+  document.addEventListener('pointermove', e => {
+    if (!stageCursor) return
+    const flipped = isMirrored || isVertical
+    if (!flipped || e.pointerType !== 'mouse' || document.querySelector('dialog[open]') || e.target?.closest?.('header, footer')) {
+      stageCursor.hidden = true
+      return
+    }
+    stageCursor.style.transform = 'translate(' + (e.clientX - 4) + 'px,' + (e.clientY - 2) + 'px)'
+    stageCursor.hidden = false
+  })
+  document.documentElement.onpointerleave = () => { if (stageCursor) stageCursor.hidden = true }
+
+  if ($('popoutRemote')) {
+    $('popoutRemote').onclick = () => window.open('/#remote', 'paceRemote', 'popup,width=720,height=780')
+  }
+
+  if (channel) {
+    channel.onmessage = ({ data }) => {
+      if (!data || typeof data !== 'object') return
+      const { action, value } = data
+      const res = applyControlAction(action, value)
+      const result = action === 'ping' || action === 'load' ? '' : (res.ok ? (res.message || '') : (res.error || ''))
+      channel.postMessage({
+        state: $('status').textContent,
+        paused,
+        result,
+        script: action === 'load' ? script : undefined,
+      })
+    }
+  }
+}
+
+/* ---------- Local PC Remote (/#remote via BroadcastChannel) ---------- */
+
+function setupRemote() {
+  document.title = 'Pace • Remote'
+  main.hidden = true
+  $('remote').hidden = false
+  window.onkeydown = null
+  const draft = $('draft')
+  draft.value = safeGetStorage('paceScript') || ''
+  let last = 0
+  function request(action) {
+    if (action === 'send' && !draft.value.trim()) {
+      $('result').textContent = 'Paste a script first.'
+      return
+    }
+    channel?.postMessage({ action, value: action === 'send' ? draft.value : undefined })
+  }
+  function connected(on) {
+    for (const button of $('remote').querySelectorAll('button')) button.disabled = !on
+    if (!on) $('linkState').textContent = 'Waiting for prompter'
+  }
+  if (channel) {
+    channel.onmessage = ({ data }) => {
+      if (!data?.state) return
+      last = Date.now()
+      connected(true)
+      $('linkState').textContent = 'Connected · ' + data.state
+      $('hold').textContent = data.paused ? 'Resume' : 'Pause'
+      $('hold').dataset.action = data.paused ? 'resume' : 'pause'
+      $('hold').disabled = data.state === 'Mic off'
+      if (data.script !== undefined) {
+        draft.value = data.script
+        $('result').textContent = 'Current script loaded'
+      }
+      if (data.result) $('result').textContent = data.result
+    }
+  }
+  draft.oninput = () => { $('result').textContent = 'Draft · Ctrl+Enter to send' }
+  draft.onkeydown = e => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); $('send').click() }
+  }
+  $('load').onclick = () => request('load')
+  $('send').onclick = () => request('send')
+  for (const button of document.querySelectorAll('[data-action]')) {
+    button.onclick = () => request(button.dataset.action)
+  }
+  connected(false)
+  request('ping')
+  setInterval(() => {
+    if (Date.now() - last > 4000) connected(false)
+    request('ping')
+  }, 1500)
+}
+
+/* ---------- LAN Display (#display:<token>) ---------- */
+
+function parseLanHash() {
+  const hash = location.hash.slice(1)
+  const sep = hash.indexOf(':')
+  if (sep <= 0) return { role: null, token: null }
+  const role = hash.slice(0, sep)
+  const token = hash.slice(sep + 1)
+  if ((role !== 'display' && role !== 'remote') || !token) return { role: null, token: null }
+  return { role, token }
+}
+
+function applyOrientationBooleans(mirror, vertical) {
+  const x = mirror ? -1 : 1
+  const y = vertical ? -1 : 1
+  const transform = 'scale(' + x + ',' + y + ')'
+  stage.style.transform = review.style.transform = transform
+}
+
+function lanDisplay(token) {
+  document.title = 'Pace • Wireless Display'
+  main.classList.add('focus')
+  window.onkeydown = stage.onpointerdown = stage.onpointerup = stage.onwheel = null
+  setupKeepAwake($('displayAwake'))
+
+  const banner = $('connection')
+  function message(text) { banner.textContent = text; banner.hidden = false }
+  let socket = null
+  let retry = null
+  let retryDelay = 1500
+  let welcomed = false
+
+  function connect() {
+    clearTimeout(retry)
+    retry = null
+    welcomed = false
+    const ws = socket = new WebSocket('ws://' + location.host + '/watch')
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ token, role: 'display', ua: navigator.userAgent.slice(0, 80) }))
+    }
+    ws.onmessage = e => {
+      if (socket !== ws) return
+      let data
+      try { data = JSON.parse(e.data) } catch { return }
+      if (data.type === 'welcome') {
+        welcomed = true
+        retryDelay = 1500
+        banner.hidden = true
+        return
+      }
+      if (data.type !== 'state') return
+      banner.hidden = true
+      applyOrientationBooleans(!!data.mirror, !!data.vertical)
+      const scaled = Math.max(22, Math.round((data.size || 52) * Math.min(1, innerWidth / 1000)))
+      if (data.script !== undefined && (script !== data.script || !nodes.length)) {
+        script = data.script
+        size = scaled
+        render()
+      } else if (size !== scaled) {
+        size = scaled
+        layout()
+      }
+      pos = Number(data.pos) || 0
+      show(!!data.matched)
+      stage.classList.toggle('read-all', !!data.readAll)
+      if (data.edit) {
+        $('question').textContent = data.edit[0]
+        $('original').textContent = data.edit[1]
+        $('replacement').textContent = data.edit[2]
+        $('replacement').hidden = !data.edit[2]
+        $('reviewActions').hidden = true
+        if (!review.open) review.showModal()
+      } else if (review.open) {
+        review.close()
+      }
+    }
+    ws.onclose = e => {
+      if (socket !== ws) return
+      if (review.open) review.close()
+      if ([1001, 1008, 4001, 4002].includes(e.code)) {
+        clearTimeout(retry)
+        retry = null
+        copy.replaceChildren()
+        return message(e.code === 4002
+          ? 'Disconnected by host. Scan the latest Display QR code on the Windows PC.'
+          : 'Display link ended. Scan the latest Display QR code on the Windows PC.')
+      }
+      message(welcomed ? 'Reconnecting to Windows PC…' : 'Connecting to Windows PC…')
+      retry = setTimeout(connect, retryDelay)
+      retryDelay = Math.min(10000, retryDelay * 2)
+    }
+  }
+
+  message('Connecting to Windows PC…')
+  new ResizeObserver(() => { if (nodes.length) layout() }).observe(stage)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && socket?.readyState === 3 && retry) connect()
+  })
+  connect()
+}
+
+/* ---------- Mobile LAN Remote (#remote:<token>) ---------- */
+
+function lanRemote(token) {
+  document.title = 'Pace • Wireless Remote'
+  main.hidden = true
+  $('lanRemote').hidden = false
+  window.onkeydown = null
+  setupKeepAwake($('lanAwake'))
+
+  const banner = $('connection')
+  function message(text) { banner.textContent = text; banner.hidden = false }
+
+  let socket = null
+  let retry = null
+  let retryDelay = 1500
+  let reqSeq = 0
+  let remoteScript = ''
+  let remoteTokens = []
+  let hasEdit = false
+  let pausedState = false
+  const pendingReqs = new Map()
+
+  function setControlsEnabled(on) {
+    for (const btn of $('lanRemote').querySelectorAll('[data-lan-action], #lanLoad, #lanSend, #lanConfirm, #lanCancel')) {
+      btn.disabled = !on
+    }
+  }
+
+  function renderPreview(text, tokenPos) {
+    const el = $('lanPreview')
+    if (!remoteTokens.length) {
+      el.textContent = text ? text.slice(0, 120) : 'Empty script'
+      $('lanBar').style.width = '0%'
+      return
+    }
+    const idx = Math.max(0, Math.min(remoteTokens.length - 1, Number(tokenPos) || 0))
+    const from = Math.max(0, idx - 3)
+    const to = Math.min(remoteTokens.length, idx + 14)
+    el.replaceChildren()
+    if (from > 0) el.append('… ')
+    for (let i = from; i < to; i++) {
+      if (i > from) el.append(' ')
+      if (i === idx) {
+        const span = document.createElement('span')
+        span.className = 'hl'
+        span.textContent = remoteTokens[i]
+        el.append(span)
+      } else {
+        el.append(remoteTokens[i])
+      }
+    }
+    if (to < remoteTokens.length) el.append(' …')
+    $('lanBar').style.width = (100 * (idx + 1) / remoteTokens.length) + '%'
+  }
+
+  function sendCommand(action, value) {
+    if (!socket || socket.readyState !== 1) return
+    const requestId = 'r' + (++reqSeq)
+    const msg = { type: 'command', requestId, action }
+    if (value !== undefined) msg.value = value
+    pendingReqs.set(requestId, action)
+    if (action === 'send') $('lanResult').textContent = 'Sending…'
+    else if (action === 'load') $('lanResult').textContent = 'Loading…'
+    socket.send(JSON.stringify(msg))
+  }
+
+  function connect() {
+    clearTimeout(retry)
+    const ws = socket = new WebSocket('ws://' + location.host + '/watch')
+    setControlsEnabled(false)
+    $('lanLink').textContent = 'Connecting…'
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ token, role: 'remote', ua: navigator.userAgent.slice(0, 80) }))
+    }
+    ws.onmessage = e => {
+      if (socket !== ws) return
+      let data
+      try { data = JSON.parse(e.data) } catch { return }
+      if (data.type === 'welcome') {
+        retryDelay = 1500
+        banner.hidden = true
+        setControlsEnabled(true)
+        $('lanLink').textContent = 'Connected'
+        return
+      }
+      if (data.type === 'state') {
+        banner.hidden = true
+        if (data.script !== undefined && data.script !== remoteScript) {
+          remoteScript = data.script
+          remoteTokens = remoteScript.match(/\S+/g) || []
+        }
+        renderPreview(remoteScript, data.pos)
+
+        const statusEl = $('lanStatus')
+        pausedState = !!data.paused
+        const label = !data.listening ? 'Mic off' : pausedState ? 'Paused' : 'Listening'
+        statusEl.textContent = label
+        statusEl.className = 'pill' + (!data.listening ? '' : pausedState ? ' paused' : ' on')
+
+        const holdBtn = $('lanHold')
+        holdBtn.textContent = pausedState ? 'Resume' : 'Pause'
+        holdBtn.dataset.lanAction = pausedState ? 'resume' : 'pause'
+        holdBtn.disabled = !data.listening
+
+        $('lanMicStop').disabled = !data.listening
+        $('lanMirror').ariaPressed = String(!!data.mirror)
+        $('lanVertical').ariaPressed = String(!!data.vertical)
+
+        hasEdit = !!data.edit
+        $('lanReview').hidden = !hasEdit
+        if (hasEdit) {
+          $('lanReviewQuestion').textContent = data.edit[0]
+          $('lanReviewOrig').textContent = data.edit[1]
+          $('lanReviewRepl').textContent = data.edit[2] || ''
+          $('lanReviewRepl').hidden = !data.edit[2]
+          $('lanConfirm').textContent = data.edit[2] ? 'Replace' : 'Remove'
+        }
+        return
+      }
+      if (data.type === 'ack') {
+        const action = pendingReqs.get(data.requestId)
+        pendingReqs.delete(data.requestId)
+        if (!data.ok) {
+          const err = data.error || 'Command failed'
+          $('lanResult').textContent = err
+          note(err)
+          return
+        }
+        if (action === 'load' && data.script !== undefined) {
+          $('lanDraft').value = data.script
+          $('lanResult').textContent = 'Current script loaded'
+        } else if (action === 'send') {
+          $('lanResult').textContent = 'Script sent to prompter'
+          note('Script sent')
+        }
+      }
+    }
+    ws.onclose = e => {
+      if (socket !== ws) return
+      setControlsEnabled(false)
+      $('lanLink').textContent = 'Disconnected'
+      pendingReqs.clear()
+      if ([1001, 1008, 4001, 4002].includes(e.code)) {
+        return message(e.code === 4002
+          ? 'Disconnected by host. Scan the latest Remote QR code on the Windows PC.'
+          : 'Remote link ended. Scan the latest Remote QR code on the Windows PC.')
+      }
+      message('Reconnecting to Windows PC…')
+      retry = setTimeout(connect, retryDelay)
+      retryDelay = Math.min(10000, retryDelay * 2)
+    }
+  }
+
+  for (const btn of $('lanRemote').querySelectorAll('[data-lan-action]')) {
+    btn.onclick = () => sendCommand(btn.dataset.lanAction)
+  }
+  $('lanConfirm').onclick = () => sendCommand('confirm')
+  $('lanCancel').onclick = () => sendCommand('cancel')
+  $('lanLoad').onclick = () => sendCommand('load')
+  $('lanSend').onclick = () => {
+    const val = $('lanDraft').value.trim()
+    if (!val) { $('lanResult').textContent = 'Paste a script first.'; return }
+    sendCommand('send', val)
+  }
+
+  message('Connecting to Windows PC…')
+  connect()
+}
+
+/* ---------- Boot ---------- */
+
+if (CONFIG.mode === 'lan') {
+  applyTheme(currentTheme)
+  const { role, token } = parseLanHash()
+  if (role === 'display' && token) lanDisplay(token)
+  else if (role === 'remote' && token) lanRemote(token)
+  else {
+    $('connection').textContent = 'Scan a Display or Remote QR code in Pace on your Windows PC.'
+    $('connection').hidden = false
+  }
+} else if (location.hash === '#remote') {
+  applyTheme(currentTheme)
+  setupRemote()
+} else {
+  render()
+  new ResizeObserver(layout).observe(stage)
+  setupReader()
+  window.addEventListener('pywebviewready', () => applyTheme(currentTheme))
+}

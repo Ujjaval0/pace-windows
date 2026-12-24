@@ -1,0 +1,28 @@
+# Python virtual environment and caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Node / Playwright dependencies and test outputs
+node_modules/
+tests/artifacts/
+test-results/
+playwright-report/
+
+# Build and packaging outputs
+build/
+dist/
+
+# Logs and temporary runtime files
+debug.log
+*.log
+.aliases-*.tmp
+
+# Downloaded / local speech models (fetched by scripts/setup.ps1)
+sherpa-onnx-streaming-zipformer-en-2023-06-26/
+vosk-model-small-en-us-0.15/
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
