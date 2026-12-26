@@ -247,23 +247,23 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
     await page.waitForSelector('#readAll')
     assert.equal(await page.getAttribute('#readAll', 'aria-pressed'), 'true')
     await page.click('#readAll')
-    // Mirror & Flip buttons exist, toggle aria-pressed, and transform #stage
-    assert.equal(await page.locator('#mirror').count(), 1)
-    assert.equal(await page.locator('#vertical').count(), 1)
-    assert.equal(await page.getAttribute('#mirror', 'aria-pressed'), 'false')
-    assert.equal(await page.getAttribute('#vertical', 'aria-pressed'), 'false')
-    await page.click('#mirror')
-    assert.equal(await page.getAttribute('#mirror', 'aria-pressed'), 'true')
+    // Footer Mirror & Flip buttons removed; keyboard shortcuts H/V still transform #stage
+    assert.equal(await page.locator('#mirror').count(), 0)
+    assert.equal(await page.locator('#vertical').count(), 0)
+    await page.keyboard.press('h')
     assert.equal(await page.evaluate(() => stage.style.transform), 'scale(-1, 1)')
-    await page.click('#vertical')
-    assert.equal(await page.getAttribute('#vertical', 'aria-pressed'), 'true')
+    await page.keyboard.press('v')
     assert.equal(await page.evaluate(() => stage.style.transform), 'scale(-1, -1)')
     await page.keyboard.press('h')
-    assert.equal(await page.getAttribute('#mirror', 'aria-pressed'), 'false')
     assert.equal(await page.evaluate(() => stage.style.transform), 'scale(1, -1)')
     await page.keyboard.press('v')
-    assert.equal(await page.getAttribute('#vertical', 'aria-pressed'), 'false')
     assert.equal(await page.evaluate(() => stage.style.transform), 'scale(1, 1)')
+    // Clicking the right side of #workspace must not trigger Camera · Side toast
+    await page.evaluate(() => { $('note').hidden = true; $('note').textContent = '' })
+    const wsBox = await page.locator('#workspace').boundingBox()
+    await page.mouse.click(wsBox.x + wsBox.width - 20, wsBox.y + wsBox.height / 2)
+    assert.equal(await page.locator('#note').isHidden(), true, 'Clicking #workspace should not show Camera · Side toast')
+    assert.equal(await page.getAttribute('#workspace', 'aria-pressed'), null)
     // Camera toggle button exists and defaults off
     assert.equal(await page.getAttribute('#camBtn', 'aria-pressed'), 'false')
     assert.equal(await page.locator('#camPane').isHidden(), true)
@@ -288,11 +288,12 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
     })
     assert.notEqual(segColors.bg, 'rgb(217, 45, 32)', 'Selected .seg pill should use neutral surface, not red accent')
 
-    // Settings: Eyeline height, Overlay opacity, Shortcuts, and Voice edit docs
+    // Settings: Eyeline height, Countdown, Shortcuts, removed opacity slider, and click-outside close
     await page.click('#help')
     await page.waitForSelector('#guide[open]')
     assert.equal(await page.textContent('#eyelineVal'), '35%')
-    assert.equal(await page.textContent('#opacityVal'), '100%')
+    assert.equal(await page.locator('#opacitySlider').count(), 0, 'Overlay opacity slider should be removed')
+    assert.equal(await page.locator('label[for="recCountdown"], label:has(#recCountdown)').textContent().then(s => s.trim()), 'Countdown')
 
     await page.locator('#eyelineSlider').fill('48')
     await page.locator('#eyelineSlider').dispatchEvent('input')
@@ -300,18 +301,18 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--eyeline').trim()), '48%')
     assert.equal(await page.evaluate(() => localStorage.getItem('paceEyeline')), '48')
 
-    await page.locator('#opacitySlider').fill('75')
-    await page.locator('#opacitySlider').dispatchEvent('input')
-    assert.equal(await page.textContent('#opacityVal'), '75%')
-    assert.equal(await page.evaluate(() => localStorage.getItem('paceOpacity')), '75')
+    // Click outside Settings backdrop closes #guide
+    await page.mouse.click(10, 10)
+    await page.waitForFunction(() => !document.querySelector('#guide').open)
+    await page.click('#help')
+    await page.waitForSelector('#guide[open]')
 
     const guideText = await page.textContent('#guide')
-    for (const label of ['Camera', 'Mirror', 'Flip', 'Always on top']) {
+    assert.equal(await page.locator('#shortcutsGrid .kbd-row').count(), 6, 'Shortcuts grid should be simplified to 6 rows')
+    for (const label of ['Start / Stop', 'Auto-scroll', 'Line', 'Script', 'Use script', 'Exit focus']) {
       assert.ok(guideText.includes(label), `Shortcuts grid missing ${label}`)
     }
-    for (const cmd of ['remove this part', 'replace this sentence with', 'confirm', 'cancel']) {
-      assert.ok(guideText.includes(cmd), `Voice commands card missing "${cmd}"`)
-    }
+    assert.equal(await page.locator('#voiceCmdsCard').count(), 0, 'Voice commands card should be removed')
     await page.click('#close')
 
     // Camera layout buttons & persistence
@@ -353,17 +354,15 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
     assert.equal(await position(), posBeforeReview, 'Voice commands must be gated while #takeReview is open')
     await page.evaluate(() => $('takeReview').close())
 
-    // Reload persistence check for opacity, eyeline, and camera layout
+    // Reload persistence check for eyeline and camera layout
     await page.evaluate(() => applyCamLayout('top', true))
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForSelector('#workspace')
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--eyeline').trim()), '48%')
     assert.equal(await page.getAttribute('#workspace', 'data-cam-layout'), 'top')
-    assert.equal(await page.textContent('#opacityVal'), '75%')
     // Reset to defaults so subsequent screenshots look clean
     await page.evaluate(() => {
       applyEyeline(35)
-      applyOpacity(100)
       applyCamLayout('side', true)
       applyOnTop(false, true)
     })
@@ -446,31 +445,63 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
     assert.equal(await page.locator('#takeClock').isHidden(), true)
   })
 
-  await t.test('Script Library CRUD, inline 2-step delete, and .srt / .md import', async () => {
+  await t.test('Script Library real folders CRUD, inline 2-step delete, .md export, and .srt / .md / .pdf import', async () => {
     const createdIds = []
     try {
       await page.click('#edit')
       await page.waitForSelector('#editor[open]')
+      // Create a real folder in Library tab
+      await page.click('#editorTabLib')
+      await page.waitForSelector('#editorLibPane:not([hidden])')
+      await page.click('#libNewFolderBtn')
+      await page.fill('#newFolderInput', 'YouTube')
+      await page.click('#createFolderConfirm')
+      await page.waitForSelector('#libList .lib-folder-card')
+      assert.match(await page.textContent('#libList .lib-folder-card'), /YouTube/)
+
+      // Open the folder and click + Script to create inside it
+      await page.click('#libList .lib-folder-card')
+      await page.waitForSelector('#libBreadcrumb:not([hidden])')
+      assert.match(await page.textContent('#libBreadcrumbName'), /YouTube/)
+      await page.click('#libNewBtn')
+      await page.waitForSelector('#editorWritePane:not([hidden])')
+      assert.equal(await page.inputValue('#scriptFolder'), 'YouTube')
+      assert.equal(await page.locator('#writeBackBtn').isVisible(), true)
+      assert.match(await page.textContent('#writeBackBtn'), /YouTube/)
+
+      // Back button returns directly to the YouTube folder
+      await page.click('#writeBackBtn')
+      await page.waitForSelector('#editorLibPane:not([hidden])')
+      assert.match(await page.textContent('#libBreadcrumbName'), /YouTube/)
+      await page.click('#libNewBtn')
+      await page.waitForSelector('#editorWritePane:not([hidden])')
+
+      // + Script button in Write header clears fields and keeps YouTube folder
+      await page.fill('#scriptTitle', 'Temp draft')
+      await page.fill('#editor textarea', 'Draft text')
+      await page.click('#writeNewScriptBtn')
+      assert.equal(await page.inputValue('#scriptTitle'), '')
+      assert.equal(await page.inputValue('#editor textarea'), '')
+      assert.equal(await page.inputValue('#scriptFolder'), 'YouTube')
+
       await page.fill('#scriptTitle', 'PW Test Alpha')
-      await page.fill('#scriptFolder', 'YouTube')
       await page.fill('#editor textarea', 'HOST: Hello [PAUSE 1s] from library test.')
       await page.click('#saveToLib')
 
+      // Save to library automatically switches to Library opened to that folder
+      await page.waitForSelector('#editorLibPane:not([hidden])')
       await page.waitForFunction(() => activeScriptId && activeScriptId.length === 32, null, { timeout: 5000 })
       const firstId = await page.evaluate(() => activeScriptId)
       createdIds.push(firstId)
+      assert.match(await page.textContent('#libBreadcrumbName'), /YouTube/)
+      assert.equal(await page.locator('#libList .lib-item').count(), 1)
 
-      await page.click('#editorTabLib')
-      await page.waitForSelector('#editorLibPane:not([hidden])')
-      await page.waitForSelector('#libList .lib-item')
-
-      // Search & folder filter
+      // Search across library
       await page.fill('#libSearch', 'PW Test Alpha')
       assert.equal(await page.locator('#libList .lib-item').count(), 1)
-      await page.selectOption('#libFolderFilter', 'YouTube')
-      assert.equal(await page.locator('#libList .lib-item').count(), 1)
+      await page.fill('#libSearch', '')
 
-      // Duplicate
+      // Duplicate inside folder
       await page.locator('#libList .lib-item').first().getByRole('button', { name: 'Duplicate' }).click()
       await page.waitForFunction(() => libScripts.filter(s => s.title.includes('PW Test Alpha')).length >= 2, null, { timeout: 5000 })
       const dupIds = await page.evaluate(() => libScripts.filter(s => s.title.includes('PW Test Alpha')).map(s => s.id))
@@ -480,6 +511,17 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
       await page.locator('#libList .lib-item').first().getByRole('button', { name: 'Delete' }).click()
       await page.locator('#libList .lib-item').first().getByRole('button', { name: 'Confirm delete' }).click()
       await page.waitForFunction(countBefore => libScripts.filter(s => s.title.includes('PW Test Alpha')).length < countBefore, dupIds.length, { timeout: 5000 })
+
+      // Verify Export button always exports as .md and does NOT show blurry #note behind #editor
+      await page.click('#editorTabWrite')
+      assert.match(await page.textContent('#exportScriptBtn'), /\.md/i)
+      assert.match(await page.getAttribute('#importFileInput', 'accept'), /\.pdf/i)
+      await page.evaluate(() => { $('note').hidden = true; $('note').textContent = '' })
+      const dlPromise = page.waitForEvent('download')
+      await page.click('#exportScriptBtn')
+      const dl = await dlPromise
+      assert.match(dl.suggestedFilename(), /\.md$/i, 'Export must always use .md extension')
+      assert.equal(await page.locator('#note').isHidden(), true, 'Export inside #editor must not show blurry #note behind dialog')
 
       // .srt import via API helper
       const srtSample = '1\n00:00:01,000 --> 00:00:03,000\nHello subtitle world.\n\n2\n00:00:04,000 --> 00:00:06,000\nSecond caption line.\n'
@@ -511,6 +553,12 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
       assert.ok(mdRes.data.body.includes('**Bold**'))
       assert.ok(!mdRes.data.body.includes('\n\n\n'), '3+ blank lines must collapse')
 
+      // Delete the test folder via UI (inline 2-step)
+      await page.click('#editorTabLib')
+      await page.click('#libDeleteFolderBtn')
+      await page.click('#libDeleteFolderBtn')
+      await page.waitForSelector('#libBreadcrumb', { state: 'hidden' })
+
       await page.click('#cancel')
     } finally {
       // Clean up only remaining scripts created during test and ensure #editor closes
@@ -520,11 +568,19 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
           if (!remaining.has(id)) continue
           try { await fetch('/api/scripts/' + id, { method: 'DELETE' }) } catch {}
         }
+        try {
+          await fetch('/api/scripts/folders', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'YouTube' }),
+          })
+        } catch {}
         const ed = document.querySelector('#editor')
         if (ed && ed.open) ed.close()
         activeScriptId = ''
         activeScriptTitle = ''
         activeScriptFolder = ''
+        currentLibFolder = ''
         safeSetStorage('paceActiveScriptId', '')
         safeSetStorage('paceActiveScriptTitle', '')
         safeSetStorage('paceActiveScriptFolder', '')
@@ -604,53 +660,50 @@ test('Pace Windows reader: UTF-8, normalizer, aligner, voice edits, modals, remo
       return {
         packCount: document.querySelectorAll('#langPackList .pack-item').length,
         hasNotice: !$('modelsNotice').hidden,
-        unpinnedDisabled: Array.from(document.querySelectorAll('#langPackList .pack-item'))
-          .filter(el => el.textContent.includes('Manual install'))
-          .every(el => {
-            const btn = Array.from(el.querySelectorAll('button')).find(b => b.textContent === 'Install')
-            return !btn || btn.disabled
-          }),
+        manualPacksHidden: !Array.from(document.querySelectorAll('#langPackList .pack-item'))
+          .some(el => el.textContent.includes('Manual install')),
         enActive: Array.from(document.querySelectorAll('#langPackList .pack-item'))
           .some(el => el.textContent.includes('English') && el.textContent.includes('Active')),
       }
     })
-    assert.ok(packsState.packCount > 0 || packsState.hasNotice, 'Language packs card must render packs or offline notice')
+    assert.ok(packsState.packCount > 0 || packsState.hasNotice, 'Speech model card must render current model or offline notice')
     if (packsState.packCount > 0) {
       assert.equal(packsState.enActive, true, 'Bundled English pack should be marked Active')
-      assert.equal(packsState.unpinnedDisabled, true, 'Unpinned packs must have Install disabled')
+      assert.equal(packsState.manualPacksHidden, true, 'Uninstalled manual-install packs must be hidden')
     }
     await page.click('#close')
 
-    // Off-script recovery UX: 3+ misses -> searching + #reanchorBtn visible -> re-match -> locked + relock pulse
+    // Removed Ad-libbing/Searching/Re-anchor UX: stays cleanly "Listening" while silently widening recovery window
     await setScript(page, 'Welcome to the studio broadcast.\n\nKeep reading smoothly on camera.\n\nThank you for watching today.')
     await page.evaluate(() => {
       session = { mock: true }
       paused = false
       missCount = 0
-      setTrackingState('locked')
       status()
     })
+    assert.equal(await page.locator('#reanchorBtn').count(), 0, 'Re-anchor button must be removed')
+    assert.equal(await page.locator('[data-bind-action="reanchor"]').count(), 0, 'Re-anchor keybind must be removed')
     await say('banana giraffe submarine', true)
     await say('telescope pancake avalanche', true)
     await say('flamingo accordion labyrinth', true)
-    assert.equal(await page.evaluate(() => trackingState), 'searching')
-    assert.match(await page.textContent('#status'), /Searching/i)
-    assert.equal(await page.locator('#reanchorBtn').isVisible(), true)
+    assert.equal(await page.textContent('#status'), 'Listening', 'Status must remain Listening without Ad-libbing/Searching')
+    assert.equal(await page.evaluate(() => main.classList.contains('searching')), false)
+    assert.equal(await page.evaluate(() => missCount >= 3), true, 'Internal wide-window recovery must remain active')
 
-    await page.click('#reanchorBtn')
-    assert.equal(await page.evaluate(() => trackingState), 'locked')
-    assert.equal(await page.locator('#reanchorBtn').isHidden(), true)
+    // Silent automatic recovery when returning to script
+    await say('thank you for watching today', true)
+    assert.equal(await page.evaluate(() => missCount), 0, 'Returning to script resets missCount silently')
+    assert.equal(await page.evaluate(() => line), 2, 'Tracker silently jumps to matched line after off-script speech')
 
-    // Re-match transition from searching -> locked triggers relock note & state
-    await say('zebra kaleidoscope meteor', true)
-    await say('volcano origami compass', true)
-    await say('penguin ukulele glacier', true)
-    assert.equal(await page.evaluate(() => trackingState), 'searching')
-    await say('welcome to the studio broadcast', true)
-    assert.equal(await page.evaluate(() => trackingState), 'locked')
+    // Fast continuous speech with repeated words and partial updates keeps advancing smoothly
+    await setScript(page, 'Welcome how are you my friend.\n\nLet us have some blast tonight.')
+    await page.evaluate(() => { pos = 0; show() })
+    await say('welcome welcome how are you', false)
+    assert.equal(await position(), 3, 'Repeated filler word must advance straight to "you" (index 3)')
+    await say('welcome welcome how are you my friend let us have some blast', false)
+    assert.equal(await page.evaluate(() => line), 1, 'Continuous fast partial speech must advance cleanly to next line')
     await page.evaluate(() => {
       session = null
-      setTrackingState('idle')
       status()
     })
 

@@ -64,6 +64,7 @@ $PyArgs = @(
     "--hidden-import", "segno",
     "--hidden-import", "app.server",
     "--hidden-import", "app.scripts_store",
+    "--hidden-import", "pypdf",
     "--hidden-import", "app.models",
     "--hidden-import", "app.wireless",
     "--hidden-import", "app.network",

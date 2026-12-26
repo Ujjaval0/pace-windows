@@ -29,8 +29,10 @@ MAX_DOCX_ENTRIES = 64
 MAX_DOCX_XML_BYTES = 4 * 1024 * 1024
 MAX_DOCX_COMPRESSION_RATIO = 50
 MAX_DOCX_RATIO_MIN_SIZE = 65_536
+MAX_PDF_PAGES = 200
+MAX_FOLDERS = 100
 
-SUPPORTED_IMPORT_EXTS = frozenset({".txt", ".md", ".srt", ".docx"})
+SUPPORTED_IMPORT_EXTS = frozenset({".txt", ".md", ".srt", ".docx", ".pdf"})
 
 _SCRIPT_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 _CUE_RE = re.compile(r"\[[^\]\n]*\]")
@@ -49,6 +51,136 @@ _LOCK = threading.RLock()
 
 def _scripts_dir() -> Path:
     return paths.user_data_dir() / "scripts"
+
+
+def _folders_file() -> Path:
+    return _scripts_dir() / "folders.json"
+
+
+def _clean_folder_name(name: Any) -> str:
+    cleaned = _clean_text_field(name, field_name="folder", max_len=MAX_FOLDER_CHARS)
+    if not cleaned:
+        raise ValueError("Folder name cannot be empty")
+    if "/" in cleaned or "\\" in cleaned or any(ord(ch) < 32 for ch in cleaned):
+        raise ValueError("Folder name cannot contain slashes or control characters")
+    return cleaned
+
+
+def _read_folders_locked() -> list[str]:
+    path = _folders_file()
+    try:
+        if not path.is_file():
+            return []
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return []
+        raw = data.get("folders", [])
+        if not isinstance(raw, list):
+            return []
+        out: list[str] = []
+        seen: set[str] = set()
+        for item in raw:
+            if not isinstance(item, str):
+                continue
+            name = item.strip()[:MAX_FOLDER_CHARS]
+            if not name:
+                continue
+            key = name.lower()
+            if key not in seen:
+                seen.add(key)
+                out.append(name)
+        return out[:MAX_FOLDERS]
+    except Exception:
+        return []
+
+
+def _write_folders_locked(folders: list[str]) -> None:
+    _atomic_write_json(_folders_file(), {"folders": folders[:MAX_FOLDERS]})
+
+
+def _all_folders_locked() -> list[str]:
+    merged: list[str] = []
+    seen: set[str] = set()
+    for name in _read_folders_locked():
+        key = name.lower()
+        if key not in seen:
+            seen.add(key)
+            merged.append(name)
+    for path in _list_script_paths_locked():
+        script = _read_script_file(path)
+        if script is None:
+            continue
+        f = (script.get("folder") or "").strip()
+        if f and f.lower() not in seen:
+            seen.add(f.lower())
+            merged.append(f)
+    merged.sort(key=lambda s: s.lower())
+    return merged
+
+
+def list_folders() -> list[str]:
+    """Return sorted list of persisted and active script folder names."""
+    with _LOCK:
+        return _all_folders_locked()
+
+
+def create_folder(name: Any) -> list[str]:
+    """Create a persistent folder (case-insensitive dedup) and return sorted folder list."""
+    cleaned = _clean_folder_name(name)
+    with _LOCK:
+        existing = _read_folders_locked()
+        all_existing = _all_folders_locked()
+        if any(f.lower() == cleaned.lower() for f in all_existing):
+            return all_existing
+        if len(existing) >= MAX_FOLDERS:
+            raise ValueError(f"Folder limit reached (max {MAX_FOLDERS} folders)")
+        existing.append(cleaned)
+        _write_folders_locked(existing)
+        return _all_folders_locked()
+
+
+def delete_folder(name: Any) -> list[str]:
+    """Delete a folder and move any scripts inside it back to root (folder='')."""
+    cleaned = _clean_folder_name(name)
+    target = cleaned.lower()
+    with _LOCK:
+        existing = [f for f in _read_folders_locked() if f.lower() != target]
+        _write_folders_locked(existing)
+        now_ms = int(time.time() * 1000)
+        for path in _list_script_paths_locked():
+            script = _read_script_file(path)
+            if script is not None and (script.get("folder") or "").strip().lower() == target:
+                script["folder"] = ""
+                script["updatedAt"] = max(now_ms, script["updatedAt"] + 1)
+                _atomic_write_json(path, script)
+        return _all_folders_locked()
+
+
+def rename_folder(old_name: Any, new_name: Any) -> list[str]:
+    """Rename a folder and update all scripts assigned to it."""
+    old_clean = _clean_folder_name(old_name)
+    new_clean = _clean_folder_name(new_name)
+    old_key = old_clean.lower()
+    with _LOCK:
+        existing = _read_folders_locked()
+        updated_folders: list[str] = []
+        seen: set[str] = set()
+        for f in existing:
+            candidate = new_clean if f.lower() == old_key else f
+            if candidate.lower() not in seen:
+                seen.add(candidate.lower())
+                updated_folders.append(candidate)
+        if new_clean.lower() not in seen:
+            updated_folders.append(new_clean)
+        _write_folders_locked(updated_folders)
+        now_ms = int(time.time() * 1000)
+        for path in _list_script_paths_locked():
+            script = _read_script_file(path)
+            if script is not None and (script.get("folder") or "").strip().lower() == old_key:
+                script["folder"] = new_clean
+                script["updatedAt"] = max(now_ms, script["updatedAt"] + 1)
+                _atomic_write_json(path, script)
+        return _all_folders_locked()
 
 
 def _validate_script_id(script_id: Any) -> str:
@@ -489,8 +621,46 @@ def _parse_docx(raw_bytes: bytes) -> str:
     return body
 
 
+def _parse_pdf(raw_bytes: bytes) -> str:
+    if b"%PDF-" not in raw_bytes[:1024]:
+        raise ValueError("Invalid PDF file")
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:
+        raise ValueError("PDF support is not installed") from exc
+
+    try:
+        reader = PdfReader(io.BytesIO(raw_bytes), strict=False)
+        if reader.is_encrypted:
+            raise ValueError("Encrypted PDF files are not supported")
+        num_pages = len(reader.pages)
+        if num_pages > MAX_PDF_PAGES:
+            raise ValueError(f"PDF has too many pages (max {MAX_PDF_PAGES})")
+        pages_text: list[str] = []
+        total_len = 0
+        for page in reader.pages:
+            chunk = _normalize_newlines(page.extract_text() or "").strip()
+            if not chunk:
+                continue
+            total_len += len(chunk) + 2
+            if total_len > MAX_BODY_CHARS + 1024:
+                raise ValueError(f"Imported script exceeds maximum length of {MAX_BODY_CHARS} characters")
+            pages_text.append(chunk)
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("Could not read PDF file") from exc
+
+    body = _BLANK_COLLAPSE_RE.sub("\n\n", "\n\n".join(pages_text)).strip()
+    if not body:
+        raise ValueError("PDF contains no selectable text (scanned PDFs are not supported)")
+    if len(body) > MAX_BODY_CHARS:
+        raise ValueError(f"Imported script exceeds maximum length of {MAX_BODY_CHARS} characters")
+    return body
+
+
 def parse_imported_script(filename: str, raw_bytes: bytes) -> dict[str, str]:
-    """Parse an uploaded .txt, .md, .srt, or .docx script safely."""
+    """Parse an uploaded .txt, .md, .srt, .docx, or .pdf script safely."""
     if not isinstance(filename, str) or not filename.strip():
         raise ValueError("filename is required")
     if not isinstance(raw_bytes, (bytes, bytearray)):
@@ -502,12 +672,14 @@ def parse_imported_script(filename: str, raw_bytes: bytes) -> dict[str, str]:
     safe_name = os.path.basename(filename.replace("\\", "/")).strip()
     ext = os.path.splitext(safe_name)[1].lower()
     if ext not in SUPPORTED_IMPORT_EXTS:
-        raise ValueError("Unsupported file format (allowed: .txt, .md, .srt, .docx)")
+        raise ValueError("Unsupported file format (allowed: .txt, .md, .srt, .docx, .pdf)")
 
     if ext in (".txt", ".md"):
         body = _parse_plain_text(data)
     elif ext == ".srt":
         body = _parse_srt(data)
+    elif ext == ".pdf":
+        body = _parse_pdf(data)
     else:
         body = _parse_docx(data)
 

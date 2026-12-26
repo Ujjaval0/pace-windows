@@ -40,15 +40,19 @@ let activeScriptId = safeGetStorage('paceActiveScriptId') || ''
 let activeScriptTitle = safeGetStorage('paceActiveScriptTitle') || ''
 let activeScriptFolder = safeGetStorage('paceActiveScriptFolder') || ''
 let libScripts = []
+let libFolders = []
+let currentLibFolder = ''
+let writeReturnToLib = false
 let libAvailable = true
 let libPendingDeleteId = ''
+let libPendingDeleteFolder = false
+let writeStatusTimer = null
 let targetMin = readNonNegFloat('paceTargetMin', 0, 120, 0)
 let takeTimerStartedAt = 0
 let takeTimerElapsedMs = 0
 let takeTimerInterval = null
 let rollingPaceSamples = []
 let paceLastPartialWords = 0
-let trackingState = 'idle'
 let keybindCaptureAction = ''
 let modelPacks = []
 let activeModelId = 'en'
@@ -71,7 +75,6 @@ const DEFAULT_KEYBINDS = {
   wpmUp: ']',
   openScript: 'S',
   focusMode: '',
-  reanchor: '',
 }
 
 const KEYBIND_LABELS = [
@@ -91,7 +94,6 @@ const KEYBIND_LABELS = [
   ['wpmUp', 'Speed +10 WPM'],
   ['openScript', 'Script editor'],
   ['focusMode', 'Focus mode'],
-  ['reanchor', 'Re-anchor'],
 ]
 
 function loadKeybinds() {
@@ -143,17 +145,11 @@ function renderShortcutsGrid() {
   const grid = $('shortcutsGrid')
   if (!grid) return
   const rows = [
-    ['Mic / Auto', [keybinds.toggleMic]],
-    ['Read all', [keybinds.toggleReadAll]],
+    ['Start / Stop', [keybinds.toggleMic]],
     ['Auto-scroll', [keybinds.toggleAuto]],
-    ['Speed ±10', [keybinds.wpmDown, keybinds.wpmUp]],
+    ['Line', [keybinds.lineUp, keybinds.lineDown]],
     ['Script', [keybinds.openScript]],
     ['Use script', ['Ctrl+Enter']],
-    ['Camera', [keybinds.toggleCamera]],
-    ['Mirror', [keybinds.toggleMirror]],
-    ['Flip', [keybinds.toggleVertical]],
-    ['Always on top', [keybinds.togglePin]],
-    ['Line / Clicker', [keybinds.lineUp, keybinds.lineDown, 'PgUp', 'PgDn']],
     ['Exit focus', ['Esc']],
   ]
   grid.replaceChildren()
@@ -278,9 +274,6 @@ function executeKeybindAction(action) {
     case 'focusMode':
       main.classList.toggle('focus')
       return true
-    case 'reanchor':
-      reanchorNow()
-      return true
     default:
       return false
   }
@@ -327,41 +320,6 @@ function extractSpokenPreviewTokens(text) {
   return out
 }
 
-function setTrackingState(next) {
-  const valid = ['idle', 'locked', 'searching'].includes(next) ? next : 'idle'
-  const prev = trackingState
-  trackingState = valid
-  if (prev === 'searching' && valid === 'locked') {
-    const marker = $('marker')
-    if (marker) {
-      marker.classList.remove('relock-pulse')
-      void marker.offsetWidth
-      marker.classList.add('relock-pulse')
-      marker.addEventListener('animationend', () => marker.classList.remove('relock-pulse'), { once: true })
-    }
-    note('Back on script')
-  }
-  main.classList.toggle('searching', valid === 'searching' && !!session && !paused)
-  if ($('reanchorBtn')) {
-    $('reanchorBtn').hidden = !(valid === 'searching' && !!session && !paused)
-  }
-}
-
-function reanchorNow() {
-  resetRecognizer()
-  resetTranscriptState()
-  if (words.length) {
-    const wi = nodeFirstWord[pos] ?? 0
-    cursorWordPos = wi
-    confirmedWordPos = wi
-  }
-  missCount = 0
-  setTrackingState(session && !paused ? 'locked' : 'idle')
-  show()
-  status()
-  note('Re-anchored to current line')
-}
-
 function setModelsNotice(msg, isWarn = false) {
   const el = $('modelsNotice')
   if (!el) return
@@ -375,7 +333,8 @@ function renderLanguagePacks() {
   if (!list) return
   list.replaceChildren()
   if (!modelPacks.length) return
-  for (const pack of modelPacks) {
+  const visible = modelPacks.filter(pack => pack.bundled || pack.installed || pack.id === activeModelId)
+  for (const pack of visible) {
     const li = document.createElement('li')
     const isActive = pack.id === activeModelId
     const isBundled = !!pack.bundled
@@ -924,7 +883,6 @@ function stopAutoScroll(keepVoicePause = false) {
 function startAutoScroll(resumeExact = false) {
   if (autoRaf !== null) return
   autoPausedByVoice = false
-  setTrackingState('idle')
   autoLastTs = performance.now()
   if (!resumeExact) {
     if (readAllMode) {
@@ -1076,7 +1034,7 @@ function applyCamLayout(mode, silent = false) {
   const ws = $('workspace')
   const pane = $('camPane')
   if (ws) ws.dataset.camLayout = camLayout
-  for (const btn of document.querySelectorAll('[data-cam-layout]')) {
+  for (const btn of document.querySelectorAll('button[data-cam-layout]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.camLayout === camLayout))
   }
   if (pane) {
@@ -1088,10 +1046,6 @@ function applyCamLayout(mode, silent = false) {
     }
   }
   if (nodes.length) requestAnimationFrame(layout)
-  if (!silent) {
-    const labels = { side: 'Camera · Side', top: 'Camera · Top strip', pip: 'Camera · Floating PiP' }
-    note(labels[camLayout])
-  }
 }
 
 function initPipDrag() {
@@ -1990,7 +1944,7 @@ function layout() {
     const y = nodes[i].offsetTop
     if (!i || y !== lines.at(-1).y) lines.push({ y, i })
   }
-  show()
+  show(!!nodes[pos]?.classList.contains('matched'), true)
 }
 
 function show(matched = false, fromAligner = false, deferPublish = false) {
@@ -2036,16 +1990,13 @@ function status() {
   const autoOn = autoRaf !== null
   let txt = 'Mic off'
   if (session && paused) txt = autoOn ? `Paused · Auto ${wpm}` : 'Paused'
-  else if (session && trackingState === 'searching') txt = 'Ad-libbing · Searching…'
   else if (session && autoOn) txt = `Listening · Auto ${wpm}`
   else if (session) txt = 'Listening'
   else if (autoOn) txt = `Auto · ${wpm} WPM`
   $('status').textContent = txt
   main.classList.toggle('on', !!session)
   main.classList.toggle('paused', !!session && paused)
-  main.classList.toggle('searching', !!session && !paused && trackingState === 'searching')
   main.classList.toggle('auto-on', autoOn)
-  if ($('reanchorBtn')) $('reanchorBtn').hidden = !(!!session && !paused && trackingState === 'searching')
   $('start').hidden = !!session
   $('stop').hidden = !session
   syncTakeTimerState()
@@ -2069,7 +2020,6 @@ function command(action, n = 1, unit = 'line') {
       startAutoScroll(true)
     }
     if (wasPaused && !paused) resetRecognizer()
-    if (paused) setTrackingState('idle')
     message = paused ? 'Paused' : 'Resumed'
   } else if (action === 'restart' || action === 'bottom') {
     if (lines.length) {
@@ -2171,7 +2121,7 @@ function follow(heard, isFinal = false, deferPublish = false) {
   if (!words.length || !lines.length) return false
   const norm = normalizePhrase(heard)
   if (!norm.length) return false
-  const tail = norm.slice(-10)
+  const tail = norm.slice(-14)
   const M = tail.length
 
   const fwdLimit = missCount >= 3 ? 220 : 100
@@ -2242,13 +2192,13 @@ function follow(heard, isFinal = false, deferPublish = false) {
         if (d <= 3) {
           if (h < 1 || raw < 1.8) continue
         } else if (d <= 12) {
-          if (h < 2 || raw < 3.0) continue
+          if (h < 1.85 || raw < 2.8) continue
         } else if (d <= 30) {
-          if (h < 2.5 || raw < 4.0) continue
+          if (h < 2.3 || raw < 3.6) continue
         } else if (d <= 100) {
-          if (h < 3.5 || raw < 5.6) continue
+          if (h < 3.2 || raw < 5.0) continue
         } else {
-          if (h < 4.5 || raw < 7.6) continue
+          if (h < 4.2 || raw < 7.0) continue
         }
       }
 
@@ -2264,11 +2214,6 @@ function follow(heard, isFinal = false, deferPublish = false) {
   if (bestIdx === -1) {
     if (isFinal || tail.length >= 2) {
       missCount = Math.min(missCount + 1, 20)
-      if (session && !paused && missCount >= 3 && trackingState !== 'searching') {
-        setTrackingState('searching')
-        status()
-        if (!deferPublish) publish()
-      }
     }
     return false
   }
@@ -2276,10 +2221,6 @@ function follow(heard, isFinal = false, deferPublish = false) {
   cursorWordPos = bestIdx
   if (isFinal) confirmedWordPos = bestIdx
   missCount = 0
-  if (session && !paused && trackingState !== 'locked') {
-    setTrackingState('locked')
-    status()
-  }
   pos = wordNode[bestIdx]
   show(true, true, deferPublish)
   return true
@@ -2525,7 +2466,7 @@ function transcript(text, final) {
   if (!pending && !paused && autoRaf === null && phrase && (phrase !== priorPhrase || final)) {
     const tokens = phrase.split(/\s+/).filter(Boolean)
     // Single fast DP pass per recognition update with deferred publish (eliminates lag spikes).
-    const changed = follow(tokens.slice(-10), !!final, true)
+    const changed = follow(tokens.slice(-14), !!final, true)
     if (changed) publish()
   }
 
@@ -2657,7 +2598,6 @@ function stop() {
   s?.ctx?.close?.().catch(() => {})
   s?.ws?.close?.()
   paused = false
-  setTrackingState('idle')
   resetTranscriptState()
   status()
   publish()
@@ -2943,7 +2883,6 @@ function publish(forceFull = false) {
     autoOn: autoRaf !== null,
     wpm,
     width: currentWidth,
-    trackingState,
   }
   if (includeScript) {
     payload.script = script
@@ -3530,6 +3469,37 @@ function formatRelativeTime(ms) {
   try { return new Date(Number(ms)).toLocaleDateString() } catch { return '' }
 }
 
+function updateWriteBackBtn() {
+  const btn = $('writeBackBtn')
+  if (!btn) return
+  if (!writeReturnToLib && !currentLibFolder) {
+    btn.hidden = true
+    return
+  }
+  btn.hidden = false
+  btn.textContent = currentLibFolder ? `← ${currentLibFolder}` : '← Library'
+  btn.title = currentLibFolder ? `Back to folder “${currentLibFolder}”` : 'Back to Library'
+}
+
+function startNewScript(keepFolder = true) {
+  const targetFolder = keepFolder
+    ? (($('scriptFolder')?.value || currentLibFolder || activeScriptFolder || '').trim())
+    : ''
+  activeScriptId = ''
+  activeScriptTitle = ''
+  activeScriptFolder = targetFolder
+  safeSetStorage('paceActiveScriptId', '')
+  safeSetStorage('paceActiveScriptTitle', '')
+  safeSetStorage('paceActiveScriptFolder', targetFolder)
+  if ($('scriptTitle')) $('scriptTitle').value = ''
+  populateFolderFilter()
+  if (area) area.value = ''
+  updateEditorStats()
+  switchEditorTab('write')
+  setWriteStatus(targetFolder ? `New script in ${targetFolder}` : 'New script')
+  area?.focus()
+}
+
 function switchEditorTab(tab) {
   const isLib = tab === 'library'
   if ($('editorTabWrite')) $('editorTabWrite').setAttribute('aria-selected', String(!isLib))
@@ -3537,7 +3507,9 @@ function switchEditorTab(tab) {
   if ($('editorWritePane')) $('editorWritePane').hidden = isLib
   if ($('editorLibPane')) $('editorLibPane').hidden = !isLib
   if ($('clear')) $('clear').hidden = isLib
+  if ($('writeNewScriptBtn')) $('writeNewScriptBtn').hidden = isLib
   if ($('save')) $('save').hidden = isLib
+  if (!isLib) updateWriteBackBtn()
   if (isLib) loadLibrary()
 }
 
@@ -3566,23 +3538,153 @@ async function apiJson(url, opts = {}) {
   return data
 }
 
+function setWriteStatus(msg, isErr = false) {
+  const el = $('writeStatus')
+  if (!el) return
+  if (writeStatusTimer) { clearTimeout(writeStatusTimer); writeStatusTimer = null }
+  el.textContent = msg || ''
+  el.hidden = !msg
+  el.classList.toggle('err', !!isErr)
+  if (msg) {
+    writeStatusTimer = setTimeout(() => {
+      el.hidden = true
+      el.textContent = ''
+      writeStatusTimer = null
+    }, 4000)
+  }
+}
+
+function getAllFolders() {
+  const merged = []
+  const seen = new Set()
+  for (const name of [...libFolders, ...libScripts.map(s => (s.folder || '').trim())]) {
+    const clean = String(name || '').trim()
+    if (!clean) continue
+    const key = clean.toLowerCase()
+    if (!seen.has(key)) {
+      seen.add(key)
+      merged.push(clean)
+    }
+  }
+  merged.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+  return merged
+}
+
 function populateFolderFilter() {
-  const sel = $('libFolderFilter')
+  const sel = $('scriptFolder')
   if (!sel) return
-  const prev = sel.value
-  const folders = Array.from(new Set(libScripts.map(s => (s.folder || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b))
+  const desired = activeScriptFolder || ''
+  const folders = getAllFolders()
+  if (desired && !folders.some(f => f.toLowerCase() === desired.toLowerCase())) {
+    folders.push(desired)
+    folders.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+  }
   sel.replaceChildren()
-  const allOpt = document.createElement('option')
-  allOpt.value = ''
-  allOpt.textContent = 'All folders'
-  sel.append(allOpt)
+  const noneOpt = document.createElement('option')
+  noneOpt.value = ''
+  noneOpt.textContent = 'No folder'
+  sel.append(noneOpt)
   for (const folder of folders) {
     const opt = document.createElement('option')
     opt.value = folder
     opt.textContent = folder
     sel.append(opt)
   }
-  sel.value = folders.includes(prev) ? prev : ''
+  const match = folders.find(f => f.toLowerCase() === desired.toLowerCase())
+  sel.value = match || ''
+}
+
+function buildScriptItemEl(item, showFolderBadge) {
+  const li = document.createElement('li')
+  li.className = 'lib-item' + (item.id === activeScriptId ? ' active' : '')
+
+  const head = document.createElement('div')
+  head.className = 'lib-item-head'
+  const titleEl = document.createElement('span')
+  titleEl.className = 'lib-item-title'
+  titleEl.textContent = item.title || 'Untitled script'
+  head.append(titleEl)
+
+  const meta = document.createElement('div')
+  meta.className = 'lib-item-meta'
+  if (showFolderBadge && item.folder) {
+    const fb = document.createElement('span')
+    fb.className = 'lib-folder-badge'
+    fb.textContent = item.folder
+    meta.append(fb)
+  }
+  const wc = Number(item.wordCount) || 0
+  const secs = wc ? Math.max(1, Math.round((wc / wpm) * 60)) : 0
+  const statsSpan = document.createElement('span')
+  statsSpan.textContent = `${wc} word${wc === 1 ? '' : 's'} · ~${formatClockShort(secs)} · ${formatRelativeTime(item.updatedAt)}`
+  meta.append(statsSpan)
+
+  const actions = document.createElement('div')
+  actions.className = 'lib-item-actions'
+
+  const openBtn = document.createElement('button')
+  openBtn.type = 'button'
+  openBtn.className = 'small'
+  openBtn.textContent = 'Open'
+  openBtn.onclick = () => openLibraryScript(item.id)
+
+  const dupBtn = document.createElement('button')
+  dupBtn.type = 'button'
+  dupBtn.className = 'small'
+  dupBtn.textContent = 'Duplicate'
+  dupBtn.onclick = () => duplicateLibraryScript(item.id)
+
+  actions.append(openBtn, dupBtn)
+
+  if (libPendingDeleteId === item.id) {
+    const confirmBtn = document.createElement('button')
+    confirmBtn.type = 'button'
+    confirmBtn.className = 'small danger'
+    confirmBtn.textContent = 'Confirm delete'
+    confirmBtn.onclick = () => deleteLibraryScript(item.id)
+    const cancelBtn = document.createElement('button')
+    cancelBtn.type = 'button'
+    cancelBtn.className = 'small'
+    cancelBtn.textContent = 'Cancel'
+    cancelBtn.onclick = () => { libPendingDeleteId = ''; renderLibrary() }
+    actions.append(confirmBtn, cancelBtn)
+  } else {
+    const delBtn = document.createElement('button')
+    delBtn.type = 'button'
+    delBtn.className = 'small danger'
+    delBtn.textContent = 'Delete'
+    delBtn.onclick = () => { libPendingDeleteId = item.id; renderLibrary() }
+    actions.append(delBtn)
+  }
+
+  li.append(head, meta, actions)
+  return li
+}
+
+function makeFolderSvg() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z')
+  svg.append(path)
+  return svg
+}
+
+function updateBreadcrumb() {
+  const bar = $('libBreadcrumb')
+  const nameEl = $('libBreadcrumbName')
+  const delBtn = $('libDeleteFolderBtn')
+  const cancelBtn = $('libCancelDeleteFolderBtn')
+  if (!bar || !nameEl) return
+  if (!currentLibFolder) {
+    bar.hidden = true
+    libPendingDeleteFolder = false
+    return
+  }
+  bar.hidden = false
+  nameEl.replaceChildren(makeFolderSvg(), document.createTextNode(currentLibFolder))
+  if (delBtn) delBtn.textContent = libPendingDeleteFolder ? 'Confirm delete' : 'Delete folder'
+  if (cancelBtn) cancelBtn.hidden = !libPendingDeleteFolder
 }
 
 function renderLibrary() {
@@ -3590,86 +3692,124 @@ function renderLibrary() {
   const empty = $('libEmpty')
   if (!list || !empty) return
   const q = ($('libSearch')?.value || '').trim().toLowerCase()
-  const folder = ($('libFolderFilter')?.value || '').trim()
-  const filtered = libScripts.filter(s => {
-    if (folder && (s.folder || '').trim() !== folder) return false
-    if (!q) return true
-    const hay = `${s.title || ''} ${s.folder || ''} ${(s.tags || []).join(' ')}`.toLowerCase()
-    return hay.includes(q)
-  })
+  const folders = getAllFolders()
+  if (currentLibFolder && !folders.some(f => f.toLowerCase() === currentLibFolder.toLowerCase())) {
+    currentLibFolder = ''
+  }
+  updateBreadcrumb()
   list.replaceChildren()
-  empty.hidden = filtered.length > 0
-  if (!filtered.length) {
-    empty.textContent = libScripts.length
-      ? 'No scripts match your search.'
-      : (libAvailable ? 'No saved scripts yet. Save one from the Write tab.' : 'Library unavailable in this session.')
+
+  if (q) {
+    const matches = libScripts.filter(s => {
+      const hay = `${s.title || ''} ${s.folder || ''} ${(s.tags || []).join(' ')}`.toLowerCase()
+      return hay.includes(q)
+    })
+    for (const item of matches) list.append(buildScriptItemEl(item, true))
+    empty.hidden = matches.length > 0
+    empty.textContent = 'No scripts match your search.'
     return
   }
-  for (const item of filtered) {
+
+  if (currentLibFolder) {
+    const inside = libScripts.filter(s => (s.folder || '').trim().toLowerCase() === currentLibFolder.toLowerCase())
+    for (const item of inside) list.append(buildScriptItemEl(item, false))
+    empty.hidden = inside.length > 0
+    empty.textContent = `No scripts in “${currentLibFolder}” yet. Click + Script to add one.`
+    return
+  }
+
+  // Root view: show clickable folders first, then unfiled scripts
+  for (const folder of folders) {
+    const count = libScripts.filter(s => (s.folder || '').trim().toLowerCase() === folder.toLowerCase()).length
     const li = document.createElement('li')
-    li.className = 'lib-item' + (item.id === activeScriptId ? ' active' : '')
-
-    const head = document.createElement('div')
-    head.className = 'lib-item-head'
-    const titleEl = document.createElement('span')
-    titleEl.className = 'lib-item-title'
-    titleEl.textContent = item.title || 'Untitled script'
-    head.append(titleEl)
-
-    const meta = document.createElement('div')
-    meta.className = 'lib-item-meta'
-    if (item.folder) {
-      const fb = document.createElement('span')
-      fb.className = 'lib-folder-badge'
-      fb.textContent = item.folder
-      meta.append(fb)
-    }
-    const wc = Number(item.wordCount) || 0
-    const secs = wc ? Math.max(1, Math.round((wc / wpm) * 60)) : 0
-    const statsSpan = document.createElement('span')
-    statsSpan.textContent = `${wc} word${wc === 1 ? '' : 's'} · ~${formatClockShort(secs)} · ${formatRelativeTime(item.updatedAt)}`
-    meta.append(statsSpan)
-
-    const actions = document.createElement('div')
-    actions.className = 'lib-item-actions'
-
+    li.className = 'lib-folder-card'
+    li.tabIndex = 0
+    li.setAttribute('role', 'button')
+    li.setAttribute('aria-label', `Open folder ${folder}`)
+    const info = document.createElement('div')
+    info.className = 'lib-folder-info'
+    const nameEl = document.createElement('span')
+    nameEl.className = 'lib-folder-name'
+    nameEl.textContent = folder
+    const countEl = document.createElement('span')
+    countEl.className = 'lib-folder-count'
+    countEl.textContent = count === 0 ? 'Empty' : `${count} script${count === 1 ? '' : 's'}`
+    info.append(nameEl, countEl)
     const openBtn = document.createElement('button')
     openBtn.type = 'button'
-    openBtn.className = 'small'
-    openBtn.textContent = 'Open'
-    openBtn.onclick = () => openLibraryScript(item.id)
-
-    const dupBtn = document.createElement('button')
-    dupBtn.type = 'button'
-    dupBtn.className = 'small'
-    dupBtn.textContent = 'Duplicate'
-    dupBtn.onclick = () => duplicateLibraryScript(item.id)
-
-    actions.append(openBtn, dupBtn)
-
-    if (libPendingDeleteId === item.id) {
-      const confirmBtn = document.createElement('button')
-      confirmBtn.type = 'button'
-      confirmBtn.className = 'small danger'
-      confirmBtn.textContent = 'Confirm delete'
-      confirmBtn.onclick = () => deleteLibraryScript(item.id)
-      const cancelBtn = document.createElement('button')
-      cancelBtn.type = 'button'
-      cancelBtn.className = 'small'
-      cancelBtn.textContent = 'Cancel'
-      cancelBtn.onclick = () => { libPendingDeleteId = ''; renderLibrary() }
-      actions.append(confirmBtn, cancelBtn)
-    } else {
-      const delBtn = document.createElement('button')
-      delBtn.type = 'button'
-      delBtn.className = 'small danger'
-      delBtn.textContent = 'Delete'
-      delBtn.onclick = () => { libPendingDeleteId = item.id; renderLibrary() }
-      actions.append(delBtn)
+    openBtn.className = 'lib-folder-open-btn small'
+    openBtn.textContent = 'Open →'
+    const openFolder = () => {
+      currentLibFolder = folder
+      libPendingDeleteFolder = false
+      renderLibrary()
     }
-
-    li.append(head, meta, actions)
+    openBtn.onclick = e => { e.stopPropagation(); openFolder() }
+    li.onclick = openFolder
+    li.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openFolder() }
+    }
+    li.append(makeFolderSvg(), info, openBtn)
     list.append(li)
+  }
+
+  const unfiled = libScripts.filter(s => !(s.folder || '').trim())
+  for (const item of unfiled) list.append(buildScriptItemEl(item, false))
+
+  const hasAny = folders.length > 0 || unfiled.length > 0
+  empty.hidden = hasAny
+  if (!hasAny) {
+    empty.textContent = libAvailable
+      ? 'No folders or scripts yet. Create a folder or save a script from Write.'
+      : 'Library unavailable in this session.'
+  }
+}
+
+async function createLibraryFolder(rawName) {
+  const name = String(rawName || '').trim()
+  if (!name) { setLibNotice('Enter a folder name.'); return }
+  try {
+    const data = await apiJson('/api/scripts/folders', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    })
+    libFolders = Array.isArray(data?.folders) ? data.folders : libFolders
+    setLibNotice('')
+    if ($('newFolderBar')) $('newFolderBar').hidden = true
+    if ($('newFolderInput')) $('newFolderInput').value = ''
+    populateFolderFilter()
+    renderLibrary()
+  } catch (err) {
+    setLibNotice('Could not create folder · ' + (err?.message || 'error'))
+  }
+}
+
+async function deleteCurrentFolder() {
+  if (!currentLibFolder) return
+  if (!libPendingDeleteFolder) {
+    libPendingDeleteFolder = true
+    updateBreadcrumb()
+    return
+  }
+  const target = currentLibFolder
+  try {
+    const data = await apiJson('/api/scripts/folders', {
+      method: 'DELETE',
+      body: JSON.stringify({ name: target }),
+    })
+    libFolders = Array.isArray(data?.folders) ? data.folders : []
+    currentLibFolder = ''
+    libPendingDeleteFolder = false
+    if (activeScriptFolder.toLowerCase() === target.toLowerCase()) {
+      activeScriptFolder = ''
+      safeSetStorage('paceActiveScriptFolder', '')
+    }
+    await loadLibrary()
+    setLibNotice(`Deleted folder “${target}” (scripts moved to root).`)
+  } catch (err) {
+    libPendingDeleteFolder = false
+    updateBreadcrumb()
+    setLibNotice('Could not delete folder · ' + (err?.message || 'error'))
   }
 }
 
@@ -3678,6 +3818,7 @@ async function loadLibrary() {
   try {
     const data = await apiJson('/api/scripts')
     libScripts = Array.isArray(data?.scripts) ? data.scripts : []
+    if (Array.isArray(data?.folders)) libFolders = data.folders
     libAvailable = true
     setLibNotice('')
   } catch (err) {
@@ -3695,7 +3836,7 @@ function defaultTitleFromBody(body) {
 
 async function saveCurrentToLibrary() {
   const body = cleanPastedText(area?.value || '').trim()
-  if (!body) { note('Paste a script first'); return }
+  if (!body) { setWriteStatus('Paste a script first', true); return }
   const title = ($('scriptTitle')?.value || '').trim() || defaultTitleFromBody(body)
   const folder = ($('scriptFolder')?.value || '').trim()
   const payload = { title, folder, tags: [], body }
@@ -3734,12 +3875,14 @@ async function saveCurrentToLibrary() {
       safeSetStorage('paceActiveScriptTitle', activeScriptTitle)
       safeSetStorage('paceActiveScriptFolder', activeScriptFolder)
       if ($('scriptTitle')) $('scriptTitle').value = activeScriptTitle
-      if ($('scriptFolder')) $('scriptFolder').value = activeScriptFolder
+      populateFolderFilter()
     }
+    currentLibFolder = activeScriptFolder || ''
     await loadLibrary()
-    note('Saved to library')
+    switchEditorTab('library')
+    setWriteStatus('Saved')
   } catch (err) {
-    note('Could not save · ' + (err?.message || 'library unavailable'))
+    setWriteStatus('Could not save', true)
   }
 }
 
@@ -3755,13 +3898,15 @@ async function openLibraryScript(id) {
     safeSetStorage('paceActiveScriptTitle', activeScriptTitle)
     safeSetStorage('paceActiveScriptFolder', activeScriptFolder)
     if ($('scriptTitle')) $('scriptTitle').value = activeScriptTitle
-    if ($('scriptFolder')) $('scriptFolder').value = activeScriptFolder
+    populateFolderFilter()
     if (area) area.value = rec.body
     updateEditorStats()
+    writeReturnToLib = true
+    if (rec.folder) currentLibFolder = rec.folder
     switchEditorTab('write')
-    note(`Opened “${activeScriptTitle || 'Untitled'}”`)
+    setWriteStatus(`Opened “${activeScriptTitle || 'Untitled'}”`)
   } catch (err) {
-    note('Could not open script · ' + (err?.message || 'error'))
+    setLibNotice('Could not open script · ' + (err?.message || 'error'))
   }
 }
 
@@ -3781,9 +3926,9 @@ async function duplicateLibraryScript(id) {
       }),
     })
     await loadLibrary()
-    note('Duplicated script')
+    setLibNotice('')
   } catch (err) {
-    note('Could not duplicate · ' + (err?.message || 'error'))
+    setLibNotice('Could not duplicate · ' + (err?.message || 'error'))
   }
 }
 
@@ -3796,22 +3941,25 @@ async function deleteLibraryScript(id) {
     }
     libPendingDeleteId = ''
     await loadLibrary()
-    note('Deleted from library')
   } catch (err) {
     libPendingDeleteId = ''
-    note('Could not delete · ' + (err?.message || 'error'))
+    setLibNotice('Could not delete · ' + (err?.message || 'error'))
   }
 }
 
 async function importScriptFile(file, loadDirectlyToStage = false) {
   if (!file) return
   const name = String(file.name || 'script.txt')
-  if (!/\.(txt|md|srt|docx)$/i.test(name)) {
-    note('Supported formats: .txt, .md, .srt, .docx')
+  if (!/\.(txt|md|srt|docx|pdf)$/i.test(name)) {
+    const msg = 'Use .txt, .md, .srt, .docx, or .pdf'
+    if (loadDirectlyToStage) note(msg)
+    else setWriteStatus(msg, true)
     return
   }
   if (file.size > 2 * 1024 * 1024) {
-    note('File too large (max 2 MB)')
+    const msg = 'File too large (max 2 MB)'
+    if (loadDirectlyToStage) note(msg)
+    else setWriteStatus(msg, true)
     return
   }
   try {
@@ -3823,57 +3971,93 @@ async function importScriptFile(file, loadDirectlyToStage = false) {
     })
     const title = data?.title || name.replace(/\.[^.]+$/, '')
     const body = cleanPastedText(data?.body || '').trim()
-    if (!body) { note('Imported file is empty'); return }
+    if (!body) {
+      if (loadDirectlyToStage) note('Imported file is empty')
+      else setWriteStatus('Imported file is empty', true)
+      return
+    }
     activeScriptId = ''
     safeSetStorage('paceActiveScriptId', '')
     activeScriptTitle = title
     safeSetStorage('paceActiveScriptTitle', title)
     if ($('scriptTitle')) $('scriptTitle').value = title
-    if ($('scriptFolder')) $('scriptFolder').value = activeScriptFolder
+    populateFolderFilter()
     if (area) area.value = body
     updateEditorStats()
     if (loadDirectlyToStage) {
       useScript(body, { id: '', title, folder: activeScriptFolder })
+      note(`Imported “${title}”`)
     } else {
       switchEditorTab('write')
+      setWriteStatus(`Imported “${title}”`)
     }
-    note(`Imported “${title}”`)
   } catch (err) {
     // Graceful local fallback for plain text / markdown if API is unavailable.
     if (/\.(txt|md)$/i.test(name)) {
       try {
         const body = cleanPastedText(await file.text()).trim()
         const title = name.replace(/\.[^.]+$/, '')
-        if (!body) { note('Imported file is empty'); return }
+        if (!body) {
+          if (loadDirectlyToStage) note('Imported file is empty')
+          else setWriteStatus('Imported file is empty', true)
+          return
+        }
         if ($('scriptTitle')) $('scriptTitle').value = title
         if (area) area.value = body
         updateEditorStats()
-        if (loadDirectlyToStage) useScript(body, { id: '', title, folder: activeScriptFolder })
-        else switchEditorTab('write')
-        note(`Imported “${title}”`)
+        if (loadDirectlyToStage) {
+          useScript(body, { id: '', title, folder: activeScriptFolder })
+          note(`Imported “${title}”`)
+        } else {
+          switchEditorTab('write')
+          setWriteStatus(`Imported “${title}”`)
+        }
         return
       } catch {}
     }
-    note('Import failed · ' + (err?.message || 'unsupported file'))
+    const msg = err?.message || 'Import failed'
+    if (loadDirectlyToStage) note('Import failed · ' + msg)
+    else setWriteStatus(msg, true)
   }
 }
 
-function exportCurrentScript() {
+async function exportCurrentScript() {
   const body = cleanPastedText(area?.value || script).trim()
-  if (!body) { note('Nothing to export'); return }
+  if (!body) { setWriteStatus('Nothing to export', true); return }
   const title = ($('scriptTitle')?.value || activeScriptTitle || 'pace-script').trim()
   const safeName = title.toLowerCase().replace(/[^a-z0-9-_]+/g, '-').replace(/^-+|-+$/g, '') || 'pace-script'
-  const ext = /(^|\n)(?:#|\*\*|---|\[)/.test(body) ? 'md' : 'txt'
-  const blob = new Blob([body], { type: 'text/plain;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${safeName}.${ext}`
-  document.body.append(a)
-  a.click()
-  a.remove()
-  setTimeout(() => { try { URL.revokeObjectURL(url) } catch {} }, 1000)
-  note(`Exported ${safeName}.${ext}`)
+  const filename = `${safeName}.md`
+
+  if (typeof window.pywebview?.api?.save_script_file === 'function') {
+    try {
+      const res = await window.pywebview.api.save_script_file(filename, body)
+      if (res?.cancelled) return
+      if (res?.ok) {
+        setWriteStatus(`Exported ${res.filename || filename}`)
+      } else {
+        setWriteStatus(res?.error || 'Export failed', true)
+      }
+      return
+    } catch (err) {
+      setWriteStatus(err?.message || 'Export failed', true)
+      return
+    }
+  }
+
+  try {
+    const blob = new Blob([body], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(() => { try { URL.revokeObjectURL(url) } catch {} }, 1000)
+    setWriteStatus(`Exported ${filename}`)
+  } catch (err) {
+    setWriteStatus(err?.message || 'Export failed', true)
+  }
 }
 
 function bindDropZone(el, loadDirectlyToStage) {
@@ -3899,6 +4083,12 @@ function initScriptLibrary() {
   if ($('editorTabWrite')) $('editorTabWrite').onclick = () => switchEditorTab('write')
   if ($('editorTabLib')) $('editorTabLib').onclick = () => switchEditorTab('library')
   if ($('saveToLib')) $('saveToLib').onclick = saveCurrentToLibrary
+  if ($('scriptFolder')) {
+    $('scriptFolder').onchange = () => {
+      activeScriptFolder = ($('scriptFolder').value || '').trim()
+      safeSetStorage('paceActiveScriptFolder', activeScriptFolder)
+    }
+  }
   if ($('importScriptBtn') && $('importFileInput')) {
     $('importScriptBtn').onclick = () => $('importFileInput').click()
     $('importFileInput').onchange = e => {
@@ -3909,21 +4099,65 @@ function initScriptLibrary() {
   }
   if ($('exportScriptBtn')) $('exportScriptBtn').onclick = exportCurrentScript
   if ($('libSearch')) $('libSearch').oninput = renderLibrary
-  if ($('libFolderFilter')) $('libFolderFilter').onchange = renderLibrary
+  if ($('libNewFolderBtn')) {
+    $('libNewFolderBtn').onclick = () => {
+      const bar = $('newFolderBar')
+      if (!bar) return
+      bar.hidden = !bar.hidden
+      if (!bar.hidden) $('newFolderInput')?.focus()
+    }
+  }
+  if ($('createFolderConfirm')) {
+    $('createFolderConfirm').onclick = () => createLibraryFolder($('newFolderInput')?.value || '')
+  }
+  if ($('createFolderCancel')) {
+    $('createFolderCancel').onclick = () => {
+      if ($('newFolderBar')) $('newFolderBar').hidden = true
+      if ($('newFolderInput')) $('newFolderInput').value = ''
+      setLibNotice('')
+    }
+  }
+  if ($('newFolderInput')) {
+    $('newFolderInput').onkeydown = e => {
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        createLibraryFolder($('newFolderInput').value)
+      } else if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        if ($('newFolderBar')) $('newFolderBar').hidden = true
+        $('newFolderInput').value = ''
+      }
+    }
+  }
+  if ($('libBackBtn')) {
+    $('libBackBtn').onclick = () => {
+      currentLibFolder = ''
+      libPendingDeleteFolder = false
+      renderLibrary()
+    }
+  }
+  if ($('libDeleteFolderBtn')) $('libDeleteFolderBtn').onclick = deleteCurrentFolder
+  if ($('libCancelDeleteFolderBtn')) {
+    $('libCancelDeleteFolderBtn').onclick = () => {
+      libPendingDeleteFolder = false
+      updateBreadcrumb()
+    }
+  }
+  if ($('writeBackBtn')) {
+    $('writeBackBtn').onclick = () => {
+      switchEditorTab('library')
+    }
+  }
+  if ($('writeNewScriptBtn')) {
+    $('writeNewScriptBtn').onclick = () => startNewScript(true)
+  }
   if ($('libNewBtn')) {
     $('libNewBtn').onclick = () => {
-      activeScriptId = ''
-      activeScriptTitle = ''
-      activeScriptFolder = ''
-      safeSetStorage('paceActiveScriptId', '')
-      safeSetStorage('paceActiveScriptTitle', '')
-      safeSetStorage('paceActiveScriptFolder', '')
-      if ($('scriptTitle')) $('scriptTitle').value = ''
-      if ($('scriptFolder')) $('scriptFolder').value = ''
-      if (area) area.value = ''
-      updateEditorStats()
-      switchEditorTab('write')
-      area?.focus()
+      writeReturnToLib = true
+      activeScriptFolder = currentLibFolder || ''
+      if ($('scriptFolder')) $('scriptFolder').value = activeScriptFolder
+      startNewScript(true)
     }
   }
   if (area) {
@@ -3978,7 +4212,7 @@ function setupReader() {
   for (const btn of document.querySelectorAll('[data-width]')) {
     btn.onclick = () => applyWidth(btn.dataset.width)
   }
-  for (const btn of document.querySelectorAll('[data-cam-layout]')) {
+  for (const btn of document.querySelectorAll('button[data-cam-layout]')) {
     btn.onclick = () => applyCamLayout(btn.dataset.camLayout)
   }
   if ($('readAll')) $('readAll').onclick = () => applyReadAll(!readAllMode)
@@ -4013,11 +4247,23 @@ function setupReader() {
     }
   }
   $('guide').onclose = () => { keybindCaptureAction = ''; publish() }
-  if ($('reanchorBtn')) $('reanchorBtn').onclick = reanchorNow
+  let guideBackdropDown = false
+  $('guide').addEventListener('pointerdown', e => {
+    if (e.target !== $('guide')) { guideBackdropDown = false; return }
+    const r = $('guide').getBoundingClientRect()
+    guideBackdropDown = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+  })
+  $('guide').addEventListener('click', e => {
+    if (!guideBackdropDown || e.target !== $('guide')) return
+    guideBackdropDown = false
+    keybindCaptureAction = ''
+    $('guide').close()
+    publish()
+  })
   $('edit').onclick = () => {
     area.value = script
     if ($('scriptTitle')) $('scriptTitle').value = activeScriptTitle
-    if ($('scriptFolder')) $('scriptFolder').value = activeScriptFolder
+    loadLibrary()
     switchEditorTab('write')
     updateEditorStats()
     $('editor').showModal()
@@ -4119,7 +4365,11 @@ function setupReader() {
     const diff = (pointerY - e.clientY) * (isVertical ? -1 : 1)
     if (!readAllMode && Math.abs(diff) > 25) move(Math.sign(diff) * Math.max(1, Math.round(Math.abs(diff) / (size * 1.36))))
     else if (main.classList.contains('focus')) main.classList.remove('focus')
-    else if (e.target.dataset.i !== undefined && Math.abs(diff) <= 10) { pos = Number(e.target.dataset.i); show() }
+    else if (e.target.dataset.i !== undefined && Math.abs(diff) <= 10) {
+      pos = Number(e.target.dataset.i)
+      if (session && !paused) { resetRecognizer(); resetTranscriptState() }
+      show()
+    }
   }
   let wheel = 0
   stage.onwheel = e => { if (readAllMode) { stopAutoScroll(); return } wheel += e.deltaY; if (Math.abs(wheel) > 65) { move(Math.sign(wheel)); wheel = 0 } }

@@ -290,8 +290,21 @@ class WindowApiTest(unittest.TestCase):
         public_attrs = sorted(name for name in dir(api) if not name.startswith("_"))
         self.assertEqual(
             public_attrs,
-            ["get_window_state", "set_on_top", "set_opacity", "set_theme"],
+            ["get_window_state", "save_script_file", "set_on_top", "set_opacity", "set_theme"],
         )
+
+    def test_save_script_file_imports_webview_and_writes_md(self) -> None:
+        import tempfile
+        from pathlib import Path
+        win = _FakeWindow()
+        api, _, _ = self._make_api(win)
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "my-talk"
+            win.create_file_dialog = MagicMock(return_value=str(out_path))
+            res = api.save_script_file("my-talk.txt", "# Hello\n\nWorld")
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["path"].endswith(".md"))
+            self.assertEqual(Path(res["path"]).read_text(encoding="utf-8"), "# Hello\n\nWorld")
 
     def test_cross_thread_marshaling_uses_begin_invoke_and_never_runs_on_caller(self) -> None:
         native = _FakeNative(0x4321)

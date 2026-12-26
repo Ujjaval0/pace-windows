@@ -1,0 +1,1711 @@
+<!doctype html>
+<html lang="en" data-theme="paper">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f4ef">
+<title>Pace — Offline voice-following teleprompter for Windows</title>
+<meta name="description" content="Free, open-source, offline voice-following teleprompter for Windows. Powered by sherpa-onnx Streaming Zipformer. Import DOCX, PDF, Markdown, SRT, and TXT scripts.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='13' fill='%23fbfaf7' stroke='%2318181b' stroke-opacity='.14' stroke-width='2'/%3E%3Cpath d='M16 26v12M24 19v26M32 14v36M40 22v20M48 26v12' fill='none' stroke='%23d92d20' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+/* Warm Paper design tokens — matched to public/index.html */
+:root {
+  --bg:#f6f4ef;
+  --stage-glow:rgba(217,45,32,.045);
+  --surface:#fbfaf7;
+  --surface-2:#eeebe3;
+  --surface-3:#e2ded4;
+  --border:rgba(24,24,27,.10);
+  --border-strong:rgba(24,24,27,.18);
+  --text:#18181b;
+  --upcoming:#4b4b54;
+  --muted:#666670;
+  --dim:#a8a49c;
+  --accent:#d92d20;
+  --accent-bright:#b42318;
+  --accent-soft:rgba(217,45,32,.08);
+  --accent-ink:#ffffff;
+  --secondary:#0f766e;
+  --secondary-soft:rgba(15,118,110,.09);
+  --danger-bg:rgba(217,45,32,.08);
+  --danger-border:rgba(217,45,32,.28);
+  --danger-text:#b42318;
+  --amber-text:#b45309;
+  --amber-bg:rgba(217,119,6,.11);
+  --amber-border:rgba(217,119,6,.32);
+  --shadow:0 22px 58px rgba(24,24,27,.11),0 2px 8px rgba(24,24,27,.05);
+  --shadow-sm:0 6px 20px rgba(24,24,27,.07);
+  --qr-shadow:0 0 0 1px rgba(24,24,27,.12),0 6px 16px rgba(24,24,27,.06);
+  --font:'Inter','Segoe UI Variable',system-ui,sans-serif;
+  --wordmark:'Bahnschrift','Inter',system-ui,sans-serif;
+  --script-font:'Sitka Display','Georgia',serif;
+  --mono:'Cascadia Mono','Consolas',ui-monospace,monospace;
+  --edge:max(20px,env(safe-area-inset-left),env(safe-area-inset-right),3vw);
+  --eyeline:35%;
+}
+
+*, *::before, *::after { box-sizing:border-box; }
+html { scroll-behavior:smooth; scroll-padding-top:76px; }
+body {
+  margin:0;
+  font:15px/1.6 var(--font);
+  font-feature-settings:"cv02","cv03","cv04","cv11";
+  -webkit-font-smoothing:antialiased;
+  background:radial-gradient(1100px 520px at 50% -110px, var(--stage-glow), transparent 64%), var(--bg);
+  color:var(--text);
+  overflow-x:hidden;
+}
+
+.container {
+  width:min(1060px, calc(100% - var(--edge) * 2));
+  margin:0 auto;
+}
+
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+.icon {
+  width:16px; height:16px;
+  fill:none; stroke:currentColor;
+  stroke-linecap:round; stroke-linejoin:round; stroke-width:1.9;
+  flex-shrink:0; display:block;
+}
+.icon-sm { width:14.5px; height:14.5px; }
+.icon-mark { width:22px; height:22px; color:var(--accent); stroke-width:2.5; }
+
+/* Buttons */
+.btn, button {
+  font-family:var(--font);
+  font-size:13.5px; font-weight:500; letter-spacing:-.005em;
+  color:var(--text);
+  background:var(--surface);
+  border:1px solid var(--border-strong);
+  border-radius:8px;
+  padding:8px 14px;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  cursor:pointer; text-decoration:none; white-space:nowrap;
+  transition:background .14s ease, color .14s ease, border-color .14s ease, transform .08s ease;
+}
+.btn:hover, button:hover:not(:disabled) { background:var(--surface-2); }
+.btn:active, button:active:not(:disabled) { transform:scale(.97); }
+button:disabled { opacity:.42; cursor:not-allowed; }
+
+.btn-primary {
+  background:var(--text); color:var(--bg);
+  border-color:transparent; border-radius:999px;
+  padding:11px 22px; font-size:14px; font-weight:600;
+}
+.btn-primary:hover { background:var(--text); opacity:.87; }
+.btn-secondary {
+  background:transparent; color:var(--text);
+  border-color:var(--border-strong); border-radius:999px;
+  padding:11px 20px; font-size:14px; font-weight:500;
+}
+.btn-secondary:hover { background:var(--surface-2); }
+.btn-sm { font-size:12px; padding:5px 10px; border-radius:7px; }
+
+/* Segmented control */
+.seg {
+  display:inline-flex; align-items:center;
+  padding:2px; background:var(--surface-2);
+  border-radius:8px; gap:1px;
+}
+.seg button {
+  border:0; background:transparent; color:var(--muted);
+  font-size:12px; font-weight:500;
+  padding:4px 9px; border-radius:6px; min-height:26px;
+}
+.seg button:hover { color:var(--text); background:transparent; }
+.seg button[aria-pressed="true"] {
+  background:var(--surface); color:var(--text); font-weight:600;
+  box-shadow:0 1px 3px rgba(0,0,0,.09), 0 0 0 1px var(--border);
+}
+
+kbd {
+  font:600 11px/1.2 var(--mono);
+  color:var(--text);
+  background:var(--surface);
+  border:1px solid var(--border-strong);
+  border-bottom-width:2px;
+  border-radius:5px;
+  padding:2px 6px;
+  display:inline-flex; align-items:center; justify-content:center;
+}
+.mono { font-family:var(--mono); }
+.dot { width:6px; height:6px; border-radius:50%; background:currentColor; flex-shrink:0; }
+.dot-pulse { animation:pace-pulse 1.05s ease-in-out infinite; }
+@keyframes pace-pulse { 0%,100%{opacity:1} 50%{opacity:.32} }
+@keyframes marker-relock {
+  0% { transform:scaleY(1.35); box-shadow:0 0 0 0 rgba(217,45,32,.48); }
+  50% { transform:scaleY(1.1); box-shadow:0 0 0 10px rgba(217,45,32,0); }
+  100% { transform:scaleY(1); box-shadow:0 0 0 0 rgba(217,45,32,0); }
+}
+
+/* ==================== Header ==================== */
+.site-header {
+  position:sticky; top:0; z-index:50;
+  background:rgba(246,244,239,.88);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--border);
+}
+.header-inner {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:16px; min-height:58px;
+}
+.brand {
+  display:inline-flex; align-items:center; gap:9px;
+  text-decoration:none; color:var(--text);
+  font:700 20px/1 var(--wordmark);
+  letter-spacing:-.02em; font-variation-settings:"wdth" 96;
+}
+.site-nav { display:flex; align-items:center; gap:2px; }
+.site-nav a {
+  text-decoration:none; color:var(--muted);
+  font-size:13.5px; font-weight:500;
+  padding:6px 11px; border-radius:7px;
+  transition:color .14s, background .14s;
+}
+.site-nav a:hover { color:var(--text); background:var(--surface-2); }
+.header-actions { display:flex; align-items:center; gap:8px; }
+.header-gh {
+  background:transparent; border-color:transparent; color:var(--upcoming);
+  font-size:13px; padding:6px 10px;
+}
+.header-gh:hover { color:var(--text); background:var(--surface-2); }
+
+/* ==================== Hero ==================== */
+.hero {
+  padding:clamp(42px, 6.5vw, 76px) 0 clamp(28px, 4vw, 42px);
+  text-align:center;
+}
+.hero h1 {
+  font:700 clamp(38px, 6.2vw, 68px)/1.03 var(--wordmark);
+  font-variation-settings:"wdth" 96;
+  letter-spacing:-.035em;
+  margin:0 auto 18px;
+  max-width:16ch;
+  color:var(--text);
+}
+.hero h1 em {
+  font-family:var(--script-font);
+  font-style:italic;
+  font-weight:600;
+  color:var(--accent);
+  letter-spacing:-.015em;
+}
+.hero-lead {
+  margin:0 auto 28px;
+  max-width:50ch;
+  font-size:clamp(16px, 1.4vw, 18px);
+  line-height:1.55;
+  color:var(--upcoming);
+  text-wrap:balance;
+}
+.hero-ctas {
+  display:flex; align-items:center; justify-content:center;
+  flex-wrap:wrap; gap:10px;
+}
+.hero-meta {
+  margin:18px 0 0;
+  font:500 12.5px/1.4 var(--font);
+  color:var(--muted);
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px 12px;
+}
+.hero-meta .sep { color:var(--dim); }
+
+/* ==================== Interactive Pace Window ==================== */
+.preview-section { padding:0 0 clamp(54px, 7vw, 84px); }
+.demo-shell {
+  background:radial-gradient(900px 400px at 50% -18%, var(--stage-glow), transparent 62%), var(--surface);
+  border:1px solid var(--border-strong);
+  border-radius:16px;
+  box-shadow:var(--shadow);
+  overflow:hidden;
+}
+.demo-shell.is-focus .demo-header,
+.demo-shell.is-focus .demo-footer,
+.demo-shell.is-focus .demo-meter { display:none; }
+.demo-focus-exit {
+  display:none; position:absolute; top:14px; right:14px; z-index:8;
+  font-size:12px; padding:5px 11px; border-radius:999px; box-shadow:var(--shadow-sm);
+}
+.demo-shell.is-focus .demo-focus-exit { display:inline-flex; }
+
+.demo-header {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:10px; min-height:52px; padding:8px 18px;
+  border-bottom:1px solid var(--border);
+  background:var(--bg);
+  flex-wrap:wrap;
+}
+.demo-brand {
+  display:flex; align-items:center; gap:8px;
+  font:700 17px/1 var(--wordmark); letter-spacing:-.02em;
+}
+.demo-tools { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.demo-ghost {
+  background:transparent; border-color:transparent; color:var(--upcoming);
+  padding:5px 9px; font-size:12.5px;
+}
+.demo-ghost:hover { background:var(--surface-2); color:var(--text); }
+.demo-ghost[aria-pressed="true"] { background:var(--amber-bg); color:var(--amber-text); }
+.demo-auto[aria-pressed="true"] { background:var(--secondary-soft); color:var(--secondary); border-color:transparent; }
+.demo-mic {
+  border-radius:999px; padding:6px 13px; font-size:12.5px; font-weight:600;
+  background:var(--text); color:var(--bg); border-color:transparent;
+}
+.demo-mic:hover { background:var(--text); opacity:.88; }
+.demo-mic.is-live {
+  background:var(--danger-bg); color:var(--danger-text);
+  border-color:var(--danger-border); opacity:1;
+}
+.demo-mic.is-live:hover { background:var(--accent); color:var(--accent-ink); border-color:transparent; }
+.nav-sep { width:1px; height:16px; background:var(--border-strong); margin:0 2px; flex-shrink:0; }
+
+.demo-stage-wrap { position:relative; height:clamp(270px, 37vh, 340px); overflow:hidden; background:var(--bg); }
+.demo-toast {
+  position:absolute; top:14px; left:50%;
+  transform:translateX(-50%) translateY(-6px); z-index:6;
+  background:var(--surface); color:var(--text);
+  border:1px solid var(--border-strong); box-shadow:var(--shadow-sm);
+  border-radius:999px; padding:5px 13px; font-size:12px; font-weight:600;
+  opacity:0; pointer-events:none; transition:opacity .18s, transform .18s;
+}
+.demo-toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+.demo-marker {
+  position:absolute; left:clamp(10px, 2vw, 22px); top:var(--eyeline);
+  width:4px; height:42px; margin-top:-21px; border-radius:999px;
+  background:var(--accent); z-index:4; pointer-events:none;
+  transition:opacity .15s ease;
+}
+.demo-marker.relock-pulse { animation:marker-relock .65s ease-out; }
+.demo-shell.read-all .demo-marker { opacity:0; }
+
+.demo-stage {
+  height:100%; overflow-y:auto;
+  padding:0 clamp(26px, 4.5vw, 56px);
+  mask-image:linear-gradient(to bottom, transparent 0%, #000 12%, #000 79%, transparent 98%);
+  -webkit-mask-image:linear-gradient(to bottom, transparent 0%, #000 12%, #000 79%, transparent 98%);
+  scrollbar-width:thin; scrollbar-color:var(--surface-3) transparent;
+}
+.demo-shell.read-all .demo-stage {
+  mask-image:linear-gradient(to bottom, transparent 0%, #000 3%, #000 97%, transparent 100%);
+  -webkit-mask-image:linear-gradient(to bottom, transparent 0%, #000 3%, #000 97%, transparent 100%);
+}
+.demo-copy {
+  max-width:var(--demo-col, 100%); margin:0 auto;
+  font:600 var(--demo-size, 36px)/1.38 var(--script-font);
+  letter-spacing:-.015em;
+  padding:92px 0 160px;
+  transition:max-width .18s ease, font-size .12s ease;
+}
+.demo-shell.read-all .demo-copy { padding:24px 0 42px; }
+.demo-copy p { margin:0 0 .7em; }
+.demo-copy .w { color:var(--upcoming); cursor:pointer; transition:color .08s; }
+.demo-copy .w:hover { color:var(--text); text-decoration:underline; text-decoration-color:var(--border-strong); text-underline-offset:5px; }
+.demo-copy .w.past { color:var(--dim); }
+.demo-copy .w.curline { color:var(--text); }
+.demo-copy .w.now { color:var(--accent); }
+.demo-copy .w.emph { font-weight:800; color:var(--accent); }
+.demo-copy .w.emph.past { color:var(--dim); opacity:.85; }
+.demo-shell.read-all .demo-copy .w,
+.demo-shell.read-all .demo-copy .w.past,
+.demo-shell.read-all .demo-copy .w.curline { color:var(--text); }
+.demo-shell.read-all .demo-copy .w.emph { color:var(--accent); }
+.demo-copy .cue {
+  display:inline-flex; align-items:center; vertical-align:middle;
+  font:600 .34em/1.25 var(--font); letter-spacing:.04em; text-transform:uppercase;
+  color:var(--muted); background:var(--surface-2);
+  border:1px solid var(--border-strong);
+  padding:3px 9px; border-radius:999px; margin:0 .18em;
+}
+.demo-copy .speaker {
+  display:inline-flex; align-items:center; vertical-align:middle;
+  font:700 .34em/1.25 var(--font); letter-spacing:.06em; text-transform:uppercase;
+  color:var(--secondary); background:var(--secondary-soft);
+  padding:3px 8px; border-radius:6px; margin-right:.3em;
+}
+.demo-copy .script-divider { border:0; height:1px; background:var(--border-strong); margin:.55em 0; }
+
+.demo-meter { height:2px; background:var(--border); overflow:hidden; }
+.demo-bar { height:100%; width:0%; background:linear-gradient(90deg, var(--accent), var(--secondary)); transition:width .12s ease-out; }
+
+.demo-footer {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:8px; min-height:48px; padding:7px 18px 9px;
+  border-top:1px solid var(--border);
+  background:var(--bg);
+  flex-wrap:wrap;
+}
+.demo-status { display:flex; align-items:center; gap:9px; font-size:12px; color:var(--muted); flex-wrap:wrap; }
+.status-chip { display:inline-flex; align-items:center; gap:6px; font-weight:600; color:var(--muted); }
+.status-chip.live { color:var(--accent); }
+.status-chip.auto { color:var(--secondary); }
+.status-chip.searching { color:var(--amber-text); }
+.reanchor-btn {
+  display:none; border-radius:999px; padding:3px 9px;
+  font-size:11px; font-weight:600;
+  background:var(--amber-bg); border-color:var(--amber-border); color:var(--amber-text);
+}
+.reanchor-btn.show { display:inline-flex; }
+.mic-level { width:48px; height:4px; border-radius:999px; background:var(--surface-3); overflow:hidden; }
+.mic-level-fill { height:100%; width:0%; background:linear-gradient(90deg, var(--accent), var(--secondary)); transition:width .08s; }
+.demo-controls { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.stepper { display:inline-flex; align-items:center; gap:2px; }
+.stepper-val { font:500 11.5px/1 var(--mono); min-width:24px; text-align:center; color:var(--muted); }
+.demo-hint { margin:12px 0 0; text-align:center; font-size:12.5px; color:var(--muted); }
+
+/* ==================== Editorial Section Grammar ==================== */
+.section {
+  padding:clamp(56px, 7.5vw, 88px) 0;
+  border-top:1px solid var(--border);
+}
+.section-head {
+  max-width:56ch;
+  margin-bottom:clamp(28px, 3.8vw, 42px);
+}
+.eyebrow {
+  font:600 11px/1 var(--mono);
+  text-transform:uppercase; letter-spacing:.08em;
+  color:var(--muted); margin:0 0 12px;
+}
+.section h2 {
+  font:700 clamp(27px, 3.4vw, 38px)/1.1 var(--wordmark);
+  font-variation-settings:"wdth" 96;
+  letter-spacing:-.028em; margin:0 0 10px;
+}
+.section-sub { margin:0; color:var(--upcoming); font-size:15.5px; line-height:1.58; }
+
+/* Open 3-column typographic pillars with crisp editorial SVG visuals */
+.pillars {
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0, 1fr));
+  gap:24px;
+}
+.pillar {
+  display:flex;
+  flex-direction:column;
+  border-top:1px solid var(--border-strong);
+  padding-top:16px;
+  min-width:0;
+}
+.pillar-visual {
+  height:124px;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:12px;
+  margin-bottom:16px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:14px;
+  overflow:hidden;
+}
+.pillar-visual svg { width:100%; height:100%; display:block; }
+.pillar-num {
+  font:600 11px/1 var(--mono);
+  color:var(--accent);
+  margin:0 0 8px;
+  display:block;
+}
+.pillar h3 {
+  font:700 16.5px/1.25 var(--font);
+  letter-spacing:-.015em;
+  margin:0 0 6px;
+}
+.pillar p {
+  margin:0;
+  color:var(--upcoming);
+  font-size:13.8px;
+  line-height:1.5;
+}
+
+.model-line {
+  margin-top:28px;
+  padding:14px 0;
+  border-top:1px solid var(--border);
+  border-bottom:1px solid var(--border);
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:8px 20px;
+  font-size:13.5px; color:var(--upcoming);
+}
+.model-line strong { color:var(--text); font-weight:600; }
+.model-name {
+  font:500 12.5px/1.3 var(--mono);
+  color:var(--text);
+}
+
+/* ==================== Studio Visual Grid (low text, high clarity) ==================== */
+.studio-bento {
+  display:grid;
+  grid-template-columns:repeat(2, minmax(0, 1fr));
+  gap:18px;
+}
+.studio-tile {
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:16px;
+  padding:20px;
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  min-width:0;
+}
+.studio-tile-head {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:10px;
+}
+.studio-tile h3 {
+  font:700 16px/1.25 var(--font);
+  letter-spacing:-.015em;
+  margin:0;
+}
+.studio-tile-tag {
+  font:500 11px/1 var(--mono);
+  color:var(--muted);
+  white-space:nowrap;
+}
+.studio-tile-cap {
+  margin:auto 0 0;
+  font-size:13.5px;
+  line-height:1.48;
+  color:var(--upcoming);
+}
+
+/* Studio Visual 1: 3-mode geometric camera framing schematic */
+.cam-triad {
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0, 1fr));
+  gap:10px;
+  background:var(--bg);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:14px 12px 11px;
+}
+.cam-scheme {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:7px;
+}
+.cam-scheme svg {
+  width:100%;
+  height:auto;
+  max-width:116px;
+  display:block;
+}
+.cam-scheme span {
+  font:600 11px/1 var(--font);
+  color:var(--muted);
+}
+
+/* Studio Visual 2: Practice Take rhythm & summary */
+.take-visual {
+  background:var(--bg);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:14px 15px;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.take-bars {
+  height:42px;
+  display:flex;
+  align-items:flex-end;
+  gap:3px;
+}
+.take-bars i {
+  flex:1;
+  background:var(--surface-3);
+  border-radius:2px 2px 1px 1px;
+  display:block;
+}
+.take-bars i.hi { background:var(--secondary); opacity:.85; }
+.take-bars i.warn { background:var(--accent); opacity:.82; }
+.take-strip {
+  display:grid;
+  grid-template-columns:repeat(4, minmax(0, 1fr));
+  gap:8px;
+}
+.take-metric strong {
+  font:700 17px/1.15 var(--wordmark);
+  display:block;
+  font-variant-numeric:tabular-nums;
+  color:var(--text);
+}
+.take-metric span {
+  font-size:11px;
+  color:var(--muted);
+}
+
+/* Studio Visual 3: Script Library sheet */
+.sheet-list {
+  background:var(--bg);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:4px 14px;
+  display:flex; flex-direction:column;
+}
+.sheet-item {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:10px 0;
+  border-bottom:1px solid var(--border);
+}
+.sheet-item:last-child { border-bottom:0; }
+.sheet-item-title {
+  font:600 13.5px/1.3 var(--font);
+  color:var(--text);
+}
+.sheet-item-meta {
+  font:500 11px/1.3 var(--mono);
+  color:var(--muted);
+  margin-top:2px;
+}
+.sheet-folder {
+  font:600 10.5px/1 var(--font);
+  color:var(--secondary);
+  background:var(--secondary-soft);
+  padding:4px 8px;
+  border-radius:999px;
+  white-space:nowrap;
+}
+.format-row {
+  display:flex; flex-wrap:wrap; gap:6px;
+}
+.fmt-tag {
+  font:500 11px/1 var(--mono);
+  color:var(--text);
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  padding:4px 8px;
+  border-radius:5px;
+}
+
+/* Studio Visual 4: 6-line Voice Calibration strip */
+.cal-visual {
+  background:var(--bg);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:18px 16px;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  flex:1;
+  gap:15px;
+}
+.cal-sentence-mock {
+  font:600 17px/1.35 var(--script-font);
+  color:var(--text);
+  padding-left:10px;
+  border-left:3px solid var(--accent);
+}
+.cal-steps {
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.cal-steps span {
+  flex:1;
+  height:5px;
+  border-radius:999px;
+  background:var(--surface-3);
+}
+.cal-steps span.done { background:var(--secondary); }
+.cal-steps span.cur { background:var(--accent); }
+.cal-meta {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font:500 11.5px/1 var(--mono);
+  color:var(--muted);
+}
+
+/* ==================== Wireless ==================== */
+.wireless-grid { display:grid; grid-template-columns:1.05fr .95fr; gap:28px; align-items:center; }
+.pairing-mock {
+  background:var(--surface); border:1px solid var(--border-strong);
+  border-radius:16px; padding:22px; box-shadow:var(--shadow-sm); min-width:0;
+}
+.pairing-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+.pairing-tabs {
+  display:grid; grid-template-columns:1fr 1fr; gap:3px;
+  padding:3px; background:var(--surface-2);
+  border:1px solid var(--border); border-radius:10px; margin-bottom:14px;
+}
+.pairing-tabs button {
+  border:0; background:transparent; color:var(--muted);
+  border-radius:7px; font-weight:600; padding:6px 8px; font-size:13px;
+}
+.pairing-tabs button[aria-selected="true"] {
+  background:var(--surface); color:var(--text);
+  box-shadow:0 1px 3px rgba(0,0,0,.09), 0 0 0 1px var(--border);
+}
+.qr-stage {
+  background:var(--bg); border:1px solid var(--border);
+  border-radius:12px; padding:18px; text-align:center;
+}
+.qr-box {
+  width:136px; height:136px; margin:10px auto 8px;
+  background:#fff; border-radius:10px; padding:9px;
+  box-shadow:var(--qr-shadow);
+  display:flex; align-items:center; justify-content:center;
+}
+.subtle-note { margin:10px 0 0; font-size:12.5px; color:var(--muted); }
+.pill-secondary {
+  display:inline-flex; align-items:center;
+  font-size:11.5px; font-weight:600;
+  padding:4px 10px; border-radius:999px;
+  background:var(--secondary-soft); color:var(--secondary);
+}
+
+.remote-mock {
+  background:var(--surface); border:1px solid var(--border-strong);
+  border-radius:20px; padding:16px; box-shadow:var(--shadow-sm);
+  max-width:340px; width:100%; margin:0 auto;
+}
+.remote-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+.remote-preview {
+  background:var(--bg); border:1px solid var(--border);
+  border-radius:12px; padding:12px; margin-bottom:10px;
+}
+.remote-text { font:600 17px/1.34 var(--script-font); margin:6px 0 8px; }
+.remote-text .hl { color:var(--accent); }
+.ctrl-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; margin-bottom:8px; }
+.ctrl-grid span {
+  display:flex; align-items:center; justify-content:center;
+  font-size:11.5px; font-weight:600; padding:7px 4px;
+  background:var(--bg); border:1px solid var(--border-strong); border-radius:9px;
+}
+.ctrl-grid span.dim { opacity:.42; }
+.remote-widths { display:grid; grid-template-columns:1fr 1fr 1fr auto; gap:6px; align-items:center; }
+.remote-widths span {
+  font-size:11.5px; font-weight:600; text-align:center; padding:5px 4px;
+  border-radius:8px; background:var(--bg); border:1px solid var(--border-strong);
+}
+.remote-widths .wpm-num { border:0; background:transparent; font-family:var(--mono); color:var(--muted); }
+
+/* ==================== Shortcuts (Open Hairline Grid) ==================== */
+.kbd-grid {
+  display:grid; grid-template-columns:repeat(3, minmax(0, 1fr));
+  gap:0 36px;
+  border-top:1px solid var(--border-strong);
+}
+.kbd-row {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  font-size:13.8px; color:var(--upcoming);
+  padding:13px 0; border-bottom:1px solid var(--border);
+}
+.kbd-keys { display:inline-flex; align-items:center; gap:3px; flex-shrink:0; }
+details.keybind-details {
+  margin-top:18px;
+}
+details.keybind-details summary {
+  cursor:pointer; font-size:13.5px; font-weight:600; color:var(--text); user-select:none;
+  display:inline-flex; align-items:center; gap:6px;
+}
+details.keybind-details summary:hover { color:var(--accent); }
+.kb-grid-full {
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(195px, 1fr));
+  gap:8px; margin-top:14px;
+}
+.kb-row {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:8px 11px; border-radius:8px;
+  background:var(--surface); border:1px solid var(--border); font-size:12.5px;
+}
+.kb-unbound { font:500 11px/1 var(--mono); color:var(--dim); }
+
+/* ==================== FAQ (Balanced 2-column Desktop Layout) ==================== */
+.faq-layout {
+  display:grid;
+  grid-template-columns:minmax(240px, 320px) minmax(0, 1fr);
+  gap:28px 56px;
+  align-items:start;
+}
+.faq-aside {
+  position:sticky;
+  top:88px;
+}
+.faq-aside p {
+  margin:0;
+  font-size:14.5px;
+  line-height:1.58;
+  color:var(--upcoming);
+}
+.faq-list {
+  border-top:1px solid var(--border-strong);
+  width:100%;
+  min-width:0;
+}
+details.faq-item {
+  border-bottom:1px solid var(--border);
+}
+details.faq-item summary {
+  list-style:none;
+  padding:18px 0;
+  display:flex; align-items:center; justify-content:space-between; gap:18px;
+  cursor:pointer;
+  font:600 15.5px/1.35 var(--font);
+  letter-spacing:-.01em;
+  color:var(--text);
+  user-select:none;
+}
+details.faq-item summary::-webkit-details-marker { display:none; }
+details.faq-item summary::after {
+  content:"+";
+  font:400 20px/1 var(--mono);
+  color:var(--muted);
+  flex-shrink:0;
+}
+details.faq-item[open] summary::after { content:"−"; color:var(--accent); }
+details.faq-item p {
+  margin:0 0 18px;
+  max-width:68ch;
+  font-size:14.5px;
+  line-height:1.62;
+  color:var(--upcoming);
+}
+details.faq-item code {
+  font:500 12.5px/1.2 var(--mono);
+  background:var(--surface-2);
+  padding:2px 5px;
+  border-radius:4px;
+  color:var(--text);
+}
+
+/* ==================== Closing CTA & Footer ==================== */
+.cta-band {
+  text-align:center;
+  padding:clamp(56px, 7vw, 84px) 0;
+  border-top:1px solid var(--border);
+}
+.cta-band h2 {
+  font:700 clamp(30px, 4vw, 44px)/1.08 var(--wordmark);
+  letter-spacing:-.03em; margin:0 0 12px;
+}
+.cta-band p {
+  margin:0 auto 24px; max-width:48ch;
+  color:var(--upcoming); font-size:15.5px;
+}
+
+.site-footer {
+  border-top:1px solid var(--border);
+  padding:24px 0 36px; font-size:12.5px; color:var(--muted);
+}
+.footer-inner {
+  display:flex; align-items:center; justify-content:space-between;
+  flex-wrap:wrap; gap:14px;
+}
+.footer-inner a { color:var(--muted); text-decoration:none; }
+.footer-inner a:hover { color:var(--text); }
+
+/* ==================== Responsive (Phone / Tablet / Laptop / Desktop) ==================== */
+@media (max-width:1024px) {
+  .faq-layout { grid-template-columns:1fr; gap:20px; }
+  .faq-aside { position:static; max-width:52ch; }
+  .wireless-grid { grid-template-columns:1fr 1fr; gap:20px; }
+}
+@media (max-width:900px) {
+  .pillars { grid-template-columns:1fr; gap:22px; }
+  .pillar-visual { height:112px; max-width:420px; }
+  .studio-bento { grid-template-columns:1fr; }
+  .wireless-grid { grid-template-columns:1fr; }
+  .kbd-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width:720px) {
+  .site-nav, .header-gh { display:none; }
+  .kbd-grid { grid-template-columns:1fr; }
+  .demo-header { padding:8px 14px; }
+  .demo-footer { padding:8px 14px 10px; }
+  .demo-controls { width:100%; justify-content:space-between; }
+}
+@media (max-width:520px) {
+  .hero h1 { max-width:12ch; }
+  .take-strip { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .demo-copy { font-size:clamp(21px, 5.8vw, 28px); padding:74px 0 130px; }
+  .demo-stage { padding:0 20px; }
+  .demo-marker { left:8px; height:34px; margin-top:-17px; }
+  .demo-controls .seg { order:3; width:100%; justify-content:center; }
+  .demo-controls .seg button { flex:1; }
+  .cam-triad { gap:6px; padding:10px 8px; }
+  .pairing-mock { padding:16px; }
+  .studio-tile { padding:16px; }
+  .remote-mock { max-width:100%; }
+  .hero-ctas .btn { width:100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior:auto; }
+  *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- ==================== Header ==================== -->
+<header class="site-header">
+  <div class="container header-inner">
+    <a href="#top" class="brand" aria-label="Pace home">
+      <svg class="icon icon-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
+      </svg>
+      <span>Pace</span>
+    </a>
+
+    <nav class="site-nav" aria-label="Sections">
+      <a href="#voice">Voice</a>
+      <a href="#studio">Studio</a>
+      <a href="#wireless">Wireless</a>
+      <a href="#shortcuts">Shortcuts</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+
+    <div class="header-actions">
+      <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener" class="btn header-gh">GitHub</a>
+      <a href="https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe" class="btn btn-primary btn-sm" style="padding:7px 14px;font-size:12.5px;">Download</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <!-- ==================== Hero ==================== -->
+  <section class="hero">
+    <div class="container">
+      <h1>Speak naturally.<br>The script <em>keeps up.</em></h1>
+      <p class="hero-lead">
+        A free, offline voice-following teleprompter for Windows. It listens locally on your PC, waits when you pause, and never sends your voice anywhere.
+      </p>
+      <div class="hero-ctas">
+        <a href="https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe" class="btn btn-primary">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          Download for Windows
+        </a>
+        <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener" class="btn btn-secondary">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
+          View on GitHub
+        </a>
+      </div>
+      <p class="hero-meta">
+        <span>Windows 10 / 11</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span>Free &amp; open source</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span>~77 MB installer</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span>100% offline</span>
+      </p>
+    </div>
+  </section>
+
+  <!-- ==================== Interactive Pace Window Preview ==================== -->
+  <section class="preview-section" id="preview" aria-label="Interactive Pace preview">
+    <div class="container">
+      <div class="demo-shell" id="demoShell">
+        <button type="button" class="demo-focus-exit" id="exitFocusBtn">Exit focus (Esc)</button>
+
+        <div class="demo-header">
+          <div class="demo-brand">
+            <svg class="icon icon-mark" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
+            </svg>
+            <span>Pace</span>
+          </div>
+          <div class="demo-tools">
+            <button type="button" class="demo-ghost" id="simAdlibBtn" aria-pressed="false">Off-script</button>
+            <span class="nav-sep" aria-hidden="true"></span>
+            <button type="button" class="demo-ghost demo-auto" id="simAutoBtn" aria-pressed="false">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              Auto
+            </button>
+            <button type="button" class="demo-mic" id="simVoiceBtn" aria-pressed="false">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
+              <span id="simVoiceLabel">Start mic</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="demo-stage-wrap">
+          <div class="demo-toast" id="demoToast" role="status" aria-live="polite"></div>
+          <div class="demo-marker" id="demoMarker" aria-hidden="true"></div>
+          <div class="demo-stage" id="demoStage">
+            <div class="demo-copy" id="demoCopy"></div>
+          </div>
+        </div>
+
+        <div class="demo-meter" aria-hidden="true"><div class="demo-bar" id="demoBar"></div></div>
+
+        <div class="demo-footer">
+          <div class="demo-status">
+            <span class="status-chip" id="demoStatus"><span class="dot" id="demoDot"></span><span id="demoStatusText">Mic off</span></span>
+            <span class="mic-level" aria-hidden="true"><span class="mic-level-fill" id="micLevelFill"></span></span>
+            <button type="button" class="reanchor-btn" id="reanchorBtn">Re-anchor</button>
+          </div>
+
+          <div class="demo-controls">
+            <button type="button" class="btn-sm" id="readAllBtn" aria-pressed="false">Read all</button>
+            <div class="seg" role="group" aria-label="Reading column width">
+              <button type="button" data-width="22ch" aria-pressed="false">Lens</button>
+              <button type="button" data-width="34ch" aria-pressed="false">Studio</button>
+              <button type="button" data-width="100%" aria-pressed="true">Wide</button>
+            </div>
+            <div class="stepper" role="group" aria-label="Text size">
+              <button type="button" class="btn-sm" id="sizeDownBtn" aria-label="Smaller text">A−</button>
+              <span class="stepper-val" id="sizeVal">36</span>
+              <button type="button" class="btn-sm" id="sizeUpBtn" aria-label="Larger text">A+</button>
+            </div>
+            <button type="button" class="btn-sm" id="demoResetBtn" title="Back to top" aria-label="Restart">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>
+            </button>
+            <button type="button" class="btn-sm" id="demoFocusBtn" title="Hide controls" aria-label="Focus mode">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <p class="demo-hint">Browser preview — click any word to jump, or tap <strong>Start mic</strong> to watch it pace along.</p>
+    </div>
+  </section>
+
+  <!-- ==================== Voice ==================== -->
+  <section class="section" id="voice">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">Voice</p>
+        <h2>Reads at your speed. Never rushes your delivery.</h2>
+        <p class="section-sub">Stop chasing a timer. Pace follows your actual voice on your PC, waits through pauses, and keeps your place if you go off script.</p>
+      </div>
+
+      <div class="pillars">
+        <article class="pillar">
+          <div class="pillar-visual" aria-hidden="true">
+            <svg viewBox="0 0 280 96" fill="none">
+              <!-- Live speech waveform -->
+              <g stroke="#18181b" stroke-width="3" stroke-linecap="round" opacity=".82">
+                <path d="M22 44v8M32 34v28M42 22v52M52 30v36M62 39v18"/>
+              </g>
+              <g stroke="#d92d20" stroke-width="3" stroke-linecap="round">
+                <path d="M72 26v44M82 36v24"/>
+              </g>
+              <!-- Arrow to local PC chip -->
+              <path d="M98 48h26m0 0-5-5m5 5-5 5" stroke="#a8a49c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <!-- Local CPU / script box -->
+              <rect x="136" y="18" width="124" height="60" rx="10" fill="#f6f4ef" stroke="rgba(24,24,27,.18)" stroke-width="1.3"/>
+              <text x="150" y="38" font-family="Cascadia Mono,Consolas,monospace" font-size="9" font-weight="600" fill="#0f766e">LOCAL · OFFLINE</text>
+              <rect x="150" y="48" width="96" height="5" rx="2.5" fill="#e2ded4"/>
+              <rect x="150" y="48" width="54" height="5" rx="2.5" fill="#d92d20"/>
+              <rect x="150" y="60" width="76" height="4" rx="2" fill="#d8d4ca"/>
+            </svg>
+          </div>
+          <span class="pillar-num">01</span>
+          <h3>Follows your voice offline</h3>
+          <p>Runs locally on your PC. Pause for a beat and the reading line waits for you.</p>
+        </article>
+
+        <article class="pillar">
+          <div class="pillar-visual" aria-hidden="true">
+            <svg viewBox="0 0 280 96" fill="none">
+              <!-- Straight script track -->
+              <line x1="20" y1="62" x2="260" y2="62" stroke="#d8d4ca" stroke-width="2" stroke-dasharray="4 4"/>
+              <!-- Locked segment before ad-lib -->
+              <line x1="20" y1="62" x2="92" y2="62" stroke="#18181b" stroke-width="3" stroke-linecap="round"/>
+              <!-- Ad-lib detour curve -->
+              <path d="M92 62 C112 18, 168 18, 188 62" stroke="#b45309" stroke-width="2.4" stroke-dasharray="5 4" stroke-linecap="round"/>
+              <rect x="114" y="12" width="54" height="17" rx="8.5" fill="rgba(217,119,6,.13)" stroke="rgba(217,119,6,.36)" stroke-width="1"/>
+              <text x="141" y="23.5" text-anchor="middle" font-family="Inter,sans-serif" font-size="8.5" font-weight="600" fill="#b45309">Searching…</text>
+              <!-- Re-anchor snap dot & resumed script line -->
+              <circle cx="188" cy="62" r="7" fill="rgba(217,45,32,.18)"/>
+              <circle cx="188" cy="62" r="3.8" fill="#d92d20"/>
+              <line x1="188" y1="62" x2="256" y2="62" stroke="#d92d20" stroke-width="3" stroke-linecap="round"/>
+              <text x="188" y="83" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="8.5" font-weight="600" fill="#d92d20">RE-ANCHOR</text>
+            </svg>
+          </div>
+          <span class="pillar-num">02</span>
+          <h3>Recovers when you ad-lib</h3>
+          <p>Go off script anytime, then snap straight back with one-tap <strong>Re-anchor</strong>.</p>
+        </article>
+
+        <article class="pillar">
+          <div class="pillar-visual" aria-hidden="true">
+            <svg viewBox="0 0 280 96" fill="none">
+              <!-- Wake word pill -->
+              <rect x="20" y="34" width="84" height="28" rx="14" fill="#18181b"/>
+              <text x="62" y="51.5" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" font-weight="600" fill="#f6f4ef">“Prompter”</text>
+              <!-- Branches -->
+              <path d="M104 48 H128 M128 24 V72 M128 24 H146 M128 48 H146 M128 72 H146" stroke="rgba(24,24,27,.24)" stroke-width="1.5" stroke-linecap="round"/>
+              <!-- Command pills -->
+              <rect x="148" y="12" width="112" height="22" rx="11" fill="#f6f4ef" stroke="rgba(24,24,27,.18)" stroke-width="1"/>
+              <text x="204" y="26.5" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="9.5" font-weight="600" fill="#18181b">top · back</text>
+              <rect x="148" y="37" width="112" height="22" rx="11" fill="#f6f4ef" stroke="rgba(24,24,27,.18)" stroke-width="1"/>
+              <text x="204" y="51.5" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="9.5" font-weight="600" fill="#0f766e">pause · resume</text>
+              <rect x="148" y="62" width="112" height="22" rx="11" fill="rgba(217,45,32,.08)" stroke="rgba(217,45,32,.28)" stroke-width="1"/>
+              <text x="204" y="76.5" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="9.5" font-weight="600" fill="#d92d20">edit · undo</text>
+            </svg>
+          </div>
+          <span class="pillar-num">03</span>
+          <h3>Hands-free commands</h3>
+          <p>Navigate, pause, or edit a line by voice—previewed before changing text.</p>
+        </article>
+      </div>
+
+      <div class="model-line">
+        <span><strong>Speech model</strong> · bundled inside Pace, runs 100% locally</span>
+        <span class="model-name">sherpa-onnx Streaming Zipformer (English, int8)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== Studio ==================== -->
+  <section class="section" id="studio">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">Studio</p>
+        <h2>Write, rehearse, and keep everything local.</h2>
+        <p class="section-sub">Camera layouts, practice take metrics, a permanent script library, and local voice calibration—all in one quiet window.</p>
+      </div>
+
+      <div class="studio-bento">
+        <!-- Tile 1: Camera preview layouts (clean schematic visual) -->
+        <article class="studio-tile">
+          <div class="studio-tile-head">
+            <h3>Camera preview</h3>
+            <span class="studio-tile-tag">3 layouts</span>
+          </div>
+          <div class="cam-triad" aria-label="Three camera layouts: beside, top strip, and floating">
+            <div class="cam-scheme">
+              <svg viewBox="0 0 112 72" fill="none" aria-hidden="true">
+                <rect x="1" y="1" width="110" height="70" rx="8" fill="#fbfaf7" stroke="rgba(24,24,27,.18)" stroke-width="1.2"/>
+                <rect x="8" y="10" width="38" height="52" rx="5" fill="#18181b"/>
+                <circle cx="27" cy="30" r="7" fill="rgba(255,255,255,.22)"/>
+                <path d="M16 52c2-7 6-10 11-10s9 3 11 10" fill="rgba(255,255,255,.18)"/>
+                <rect x="54" y="20" width="46" height="4.5" rx="2" fill="#e2ded4"/>
+                <rect x="54" y="32" width="48" height="5" rx="2" fill="#18181b"/>
+                <rect x="51" y="30" width="2" height="10" rx="1" fill="#d92d20"/>
+                <rect x="54" y="45" width="38" height="4.5" rx="2" fill="#d8d4ca"/>
+              </svg>
+              <span>Beside</span>
+            </div>
+            <div class="cam-scheme">
+              <svg viewBox="0 0 112 72" fill="none" aria-hidden="true">
+                <rect x="1" y="1" width="110" height="70" rx="8" fill="#fbfaf7" stroke="rgba(24,24,27,.18)" stroke-width="1.2"/>
+                <rect x="30" y="8" width="52" height="22" rx="4.5" fill="#18181b"/>
+                <circle cx="56" cy="19" r="5" fill="rgba(255,255,255,.22)"/>
+                <circle cx="74" cy="14" r="2" fill="#d92d20"/>
+                <rect x="20" y="40" width="72" height="4.5" rx="2" fill="#18181b"/>
+                <rect x="16" y="38" width="2" height="9" rx="1" fill="#d92d20"/>
+                <rect x="26" y="51" width="60" height="4" rx="2" fill="#d8d4ca"/>
+              </svg>
+              <span>Top strip</span>
+            </div>
+            <div class="cam-scheme">
+              <svg viewBox="0 0 112 72" fill="none" aria-hidden="true">
+                <rect x="1" y="1" width="110" height="70" rx="8" fill="#fbfaf7" stroke="rgba(24,24,27,.18)" stroke-width="1.2"/>
+                <rect x="14" y="19" width="56" height="4" rx="2" fill="#e2ded4"/>
+                <rect x="14" y="31" width="62" height="5" rx="2" fill="#18181b"/>
+                <rect x="10" y="29" width="2" height="10" rx="1" fill="#d92d20"/>
+                <rect x="14" y="44" width="46" height="4" rx="2" fill="#d8d4ca"/>
+                <rect x="68" y="38" width="36" height="25" rx="5" fill="#18181b" stroke="#fbfaf7" stroke-width="2"/>
+                <circle cx="86" cy="48" r="4" fill="rgba(255,255,255,.24)"/>
+                <circle cx="96" cy="44" r="1.8" fill="#d92d20"/>
+              </svg>
+              <span>Floating</span>
+            </div>
+          </div>
+          <p class="studio-tile-cap">Switch cameras and mirror the selfie view right beside your script.</p>
+        </article>
+
+        <!-- Tile 2: Practice take review visual -->
+        <article class="studio-tile">
+          <div class="studio-tile-head">
+            <h3>Practice takes</h3>
+            <span class="studio-tile-tag">.webm · local only</span>
+          </div>
+          <div class="take-visual" aria-label="Example speaking cadence chart and metrics">
+            <div class="take-bars" aria-hidden="true">
+              <i style="height:36%"></i><i style="height:58%" class="hi"></i><i style="height:72%" class="hi"></i><i style="height:64%" class="hi"></i>
+              <i style="height:22%"></i><i style="height:48%" class="hi"></i><i style="height:82%" class="hi"></i><i style="height:92%" class="warn"></i>
+              <i style="height:76%" class="hi"></i><i style="height:62%" class="hi"></i><i style="height:18%"></i><i style="height:54%" class="hi"></i>
+              <i style="height:68%" class="hi"></i><i style="height:74%" class="hi"></i><i style="height:88%" class="warn"></i><i style="height:60%" class="hi"></i>
+              <i style="height:46%" class="hi"></i><i style="height:26%"></i><i style="height:66%" class="hi"></i><i style="height:58%" class="hi"></i>
+            </div>
+            <div class="take-strip">
+              <div class="take-metric"><strong>01:18</strong><span>Duration</span></div>
+              <div class="take-metric"><strong>148</strong><span>Actual WPM</span></div>
+              <div class="take-metric"><strong>3</strong><span>Pauses</span></div>
+              <div class="take-metric"><strong>2</strong><span>Fillers</span></div>
+            </div>
+          </div>
+          <p class="studio-tile-cap">Optional countdown and instant pace review—never uploaded.</p>
+        </article>
+
+        <!-- Tile 3: Script library & file formats visual -->
+        <article class="studio-tile">
+          <div class="studio-tile-head">
+            <h3>Script library</h3>
+            <span class="studio-tile-tag">Import &amp; export</span>
+          </div>
+          <div class="sheet-list" aria-label="Example saved script library">
+            <div class="sheet-item">
+              <div>
+                <div class="sheet-item-title">Product Walkthrough</div>
+                <div class="sheet-item-meta">312 words · .docx</div>
+              </div>
+              <span class="sheet-folder">YouTube</span>
+            </div>
+            <div class="sheet-item">
+              <div>
+                <div class="sheet-item-title">Quarterly Keynote</div>
+                <div class="sheet-item-meta">640 words · .pdf</div>
+              </div>
+              <span class="sheet-folder">Talks</span>
+            </div>
+            <div class="sheet-item">
+              <div>
+                <div class="sheet-item-title">Episode 12 Intro</div>
+                <div class="sheet-item-meta">184 words · .md</div>
+              </div>
+              <span class="sheet-folder">Podcast</span>
+            </div>
+          </div>
+          <div class="format-row" aria-label="Supported file formats">
+            <span class="fmt-tag">.docx</span>
+            <span class="fmt-tag">.pdf</span>
+            <span class="fmt-tag">.md</span>
+            <span class="fmt-tag">.srt</span>
+            <span class="fmt-tag">.txt</span>
+          </div>
+          <p class="studio-tile-cap">Saved permanently in folders on your PC—edit or delete anytime.</p>
+        </article>
+
+        <!-- Tile 4: Voice calibration visual -->
+        <article class="studio-tile">
+          <div class="studio-tile-head">
+            <h3>Voice calibration</h3>
+            <span class="studio-tile-tag">6 short lines</span>
+          </div>
+          <div class="cal-visual" aria-label="Example voice calibration progress">
+            <div class="cal-sentence-mock">“The microphone picks up each word clearly.”</div>
+            <div class="cal-steps" aria-hidden="true">
+              <span class="done"></span><span class="done"></span><span class="done"></span>
+              <span class="cur"></span><span></span><span></span>
+            </div>
+            <div class="cal-meta">
+              <span>Line 4 of 6</span>
+              <span style="color:var(--secondary);">100% local</span>
+            </div>
+          </div>
+          <p class="studio-tile-cap">Tunes recognition to your pronunciation. Reset anytime.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== Wireless ==================== -->
+  <section class="section" id="wireless">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">Wireless</p>
+        <h2>Use your phone or tablet on the same Wi-Fi.</h2>
+        <p class="section-sub">Scan a QR code to turn a second screen into a read-only display, or control Pace from your phone—no cloud, no account.</p>
+      </div>
+
+      <div class="wireless-grid">
+        <div class="pairing-mock">
+          <div class="pairing-top">
+            <strong style="font:700 17px/1 var(--wordmark);">Wireless</strong>
+            <span class="pill-secondary">Local Wi-Fi</span>
+          </div>
+          <div class="pairing-tabs" role="tablist" aria-label="QR code role">
+            <button type="button" role="tab" id="tabDisplay" aria-selected="true">Display</button>
+            <button type="button" role="tab" id="tabRemote" aria-selected="false">Remote</button>
+          </div>
+          <div class="qr-stage">
+            <p id="qrRoleHint" style="margin:0;font-size:12.5px;color:var(--muted);">Read-only second screen</p>
+            <div class="qr-box" id="qrBox" aria-label="Example QR code"></div>
+            <p style="margin:0;font-size:11px;color:var(--muted);">Example QR pattern</p>
+          </div>
+          <p class="subtle-note">Use trusted Wi-Fi only. On a dual-monitor desk, you can also pop out a local <strong>Remote</strong> window without Wi-Fi.</p>
+        </div>
+
+        <div class="remote-mock" aria-label="Pace Remote phone preview">
+          <div class="remote-head">
+            <span style="display:inline-flex;align-items:center;gap:7px;font:700 16px/1 var(--wordmark);">
+              <svg class="icon icon-mark" style="width:19px;height:19px;" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
+              </svg>
+              Pace Remote
+            </span>
+            <span style="font:600 11px/1 var(--font);color:var(--muted);background:var(--surface-2);padding:5px 9px;border-radius:999px;">Mic off</span>
+          </div>
+          <div class="remote-preview">
+            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);">
+              <span>Current line</span><span style="color:var(--secondary);">Connected</span>
+            </div>
+            <div class="remote-text">… to the studio <span class="hl">broadcast.</span> Keep reading smoothly on camera.</div>
+            <div class="demo-meter" style="border-radius:999px;"><div class="demo-bar" style="width:42%;"></div></div>
+          </div>
+          <div class="ctrl-grid">
+            <span>↑ Line</span><span>↓ Line</span><span>↑ Para</span><span>↓ Para</span>
+            <span>Top</span><span class="dim">Pause</span><span>Focus</span><span class="dim">Stop Mic</span>
+            <span>Mirror</span><span>Flip</span><span>A−</span><span>A+</span>
+            <span>Auto</span><span>WPM −</span><span>WPM +</span><span>Read all</span>
+          </div>
+          <div class="remote-widths">
+            <span>Lens</span><span>Studio</span><span style="border-color:var(--accent);color:var(--accent);">Wide</span><span class="wpm-num">150</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== Shortcuts & Clickers ==================== -->
+  <section class="section" id="shortcuts">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">Controls</p>
+        <h2>Keyboard, clicker, or foot pedal.</h2>
+        <p class="section-sub">Clean defaults out of the box. Every action can be reassigned inside <strong>Settings</strong>.</p>
+      </div>
+
+      <div class="kbd-grid">
+        <div class="kbd-row"><span>Start / Stop</span><span class="kbd-keys"><kbd>Space</kbd></span></div>
+        <div class="kbd-row"><span>Auto-scroll</span><span class="kbd-keys"><kbd>P</kbd></span></div>
+        <div class="kbd-row"><span>Line</span><span class="kbd-keys"><kbd>↑</kbd><kbd>↓</kbd></span></div>
+        <div class="kbd-row"><span>Script</span><span class="kbd-keys"><kbd>S</kbd></span></div>
+        <div class="kbd-row"><span>Use script</span><span class="kbd-keys"><kbd>Ctrl+Enter</kbd></span></div>
+        <div class="kbd-row"><span>Exit focus</span><span class="kbd-keys"><kbd>Esc</kbd></span></div>
+      </div>
+
+      <details class="keybind-details">
+        <summary>Keybinds &amp; clickers (all 17 actions)</summary>
+        <p class="subtle-note" style="margin-top:6px;">Click an action in Pace to assign a key, presenter clicker, or foot pedal. <kbd>Esc</kbd> cancels.</p>
+        <div class="kb-grid-full" id="keybindGrid"></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ==================== FAQ ==================== -->
+  <section class="section" id="faq">
+    <div class="container">
+      <div class="faq-layout">
+        <div class="faq-aside">
+          <p class="eyebrow">FAQ</p>
+          <h2>Common questions.</h2>
+          <p>Quick answers about the speech model, local storage, file formats, and compatibility.</p>
+        </div>
+
+        <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>Which speech model does Pace use?</summary>
+          <p>Pace uses the bundled <strong>sherpa-onnx Streaming Zipformer (English, int8)</strong> model. It runs directly on your CPU—no cloud transcription, no API key, and no extra download after installing.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Does Pace send my voice or scripts anywhere?</summary>
+          <p>No. Microphone audio stays strictly on your PC and is never saved to disk or uploaded. Practice recordings stay in your browser memory until you click Download or Discard.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Is it really free? Do I need an account?</summary>
+          <p>Yes. Pace is completely free and open source for everyone. There is no account, no subscription, and no usage limit.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>What file formats can I import and export?</summary>
+          <p>You can import <code>.docx</code>, <code>.pdf</code>, <code>.md</code>, <code>.srt</code>, and <code>.txt</code> files straight into Pace (or drag and drop them onto the window). You can export your scripts anytime as <code>.md</code> or <code>.txt</code>.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Are my scripts saved permanently?</summary>
+          <p>Yes. Saved scripts live permanently in your local Library on your PC, organized into folders. You can search, edit, duplicate, or delete them whenever you need—and uninstalling Pace leaves your saved library untouched.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Can I use a phone, tablet, clicker, or foot pedal?</summary>
+          <p>Yes. Scan the QR code inside <strong>Wireless</strong> to pair a phone or tablet on your trusted Wi-Fi as a read-only Display or touch Remote. Presentation clickers and USB foot pedals can be mapped under <strong>Keybinds &amp; clickers</strong> in Settings.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>What do I need to run Pace on Windows?</summary>
+          <p>Windows 10 or Windows 11 (x64) with Microsoft Edge WebView2 Runtime (already included on Windows 11 and most Windows 10 systems). The installer needs no admin prompt. Because it is not yet code-signed, Windows SmartScreen may show an <em>Unknown publisher</em> prompt—click <strong>More info → Run anyway</strong>.</p>
+        </details>
+      </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== Open Source Closing CTA ==================== -->
+  <section class="cta-band" id="get-pace">
+    <div class="container">
+      <p class="eyebrow">Open Source</p>
+      <h2>Free for everyone.<br>Run it on your machine.</h2>
+      <p>Download the Windows installer directly, or grab the source code on GitHub.</p>
+      <div class="hero-ctas">
+        <a href="https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe" class="btn btn-primary">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          Download for Windows
+        </a>
+        <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener" class="btn btn-secondary">View on GitHub</a>
+      </div>
+      <p class="subtle-note" style="margin-top:16px;">100% offline · Audio never saved</p>
+    </div>
+  </section>
+</main>
+
+<!-- ==================== Footer ==================== -->
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <span style="display:inline-flex;align-items:center;gap:8px;">
+      <svg class="icon icon-mark" style="width:18px;height:18px;" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
+      </svg>
+      <strong style="color:var(--text);">Pace</strong> · Free &amp; open-source teleprompter for Windows
+    </span>
+    <span style="display:inline-flex;gap:16px;flex-wrap:wrap;">
+      <a href="#voice">Voice</a>
+      <a href="#studio">Studio</a>
+      <a href="#wireless">Wireless</a>
+      <a href="#shortcuts">Shortcuts</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener">GitHub</a>
+    </span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  'use strict';
+
+  /* 1. Interactive Pace Window Preview */
+  const SAMPLE_SCRIPT = [
+    'HOST: Welcome back. Tonight we are using **Pace** — a local teleprompter that moves with your voice.',
+    '[PAUSE 2s]',
+    'Read naturally. Pause to breathe or glance at your notes. The line waits right where you stopped.',
+    '---',
+    'Need to ad-lib? Tap **Off-script** to see how Pace searches, then tap **Re-anchor** to snap right back.'
+  ];
+
+  const demoShell = document.getElementById('demoShell');
+  const demoStage = document.getElementById('demoStage');
+  const demoCopy = document.getElementById('demoCopy');
+  const demoMarker = document.getElementById('demoMarker');
+  const demoBar = document.getElementById('demoBar');
+  const demoToast = document.getElementById('demoToast');
+  const demoStatus = document.getElementById('demoStatus');
+  const demoStatusText = document.getElementById('demoStatusText');
+  const demoDot = document.getElementById('demoDot');
+  const reanchorBtn = document.getElementById('reanchorBtn');
+  const micLevelFill = document.getElementById('micLevelFill');
+  const simVoiceBtn = document.getElementById('simVoiceBtn');
+  const simVoiceLabel = document.getElementById('simVoiceLabel');
+  const simAutoBtn = document.getElementById('simAutoBtn');
+  const simAdlibBtn = document.getElementById('simAdlibBtn');
+  const readAllBtn = document.getElementById('readAllBtn');
+  const sizeVal = document.getElementById('sizeVal');
+
+  const wordEls = [];
+  let currentIdx = 0;
+  let demoSize = 36;
+  let voiceOn = false;
+  let autoOn = false;
+  let adlibOn = false;
+  let voiceTimer = null;
+  let autoRaf = null;
+  let autoLast = 0;
+  let toastTimer = null;
+
+  function showToast(msg) {
+    demoToast.textContent = msg;
+    demoToast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => demoToast.classList.remove('show'), 1600);
+  }
+
+  function renderScript() {
+    demoCopy.innerHTML = '';
+    wordEls.length = 0;
+    SAMPLE_SCRIPT.forEach((raw) => {
+      if (/^(-{3,}|\*{3,})$/.test(raw.trim())) {
+        const hr = document.createElement('hr');
+        hr.className = 'script-divider';
+        demoCopy.appendChild(hr);
+        return;
+      }
+      const p = document.createElement('p');
+      let rest = raw;
+      const spkMatch = rest.match(/^([A-Z][A-Z0-9 _-]{1,23}):\s*/);
+      if (spkMatch) {
+        const sp = document.createElement('span');
+        sp.className = 'speaker';
+        sp.textContent = spkMatch[1];
+        p.appendChild(sp);
+        rest = rest.slice(spkMatch[0].length);
+      }
+      rest.split(/(\[[^\]]+\]|\*\*[^*]+\*\*)/g).forEach((part) => {
+        if (!part) return;
+        if (part.startsWith('[') && part.endsWith(']')) {
+          const cue = document.createElement('span');
+          cue.className = 'cue';
+          cue.textContent = part.slice(1, -1);
+          p.appendChild(cue);
+          return;
+        }
+        const isBold = part.startsWith('**') && part.endsWith('**');
+        const txt = isBold ? part.slice(2, -2) : part;
+        txt.split(/(\s+)/).forEach((tok) => {
+          if (!tok) return;
+          if (/^\s+$/.test(tok)) p.appendChild(document.createTextNode(tok));
+          else {
+            const w = document.createElement('span');
+            const idx = wordEls.length;
+            w.className = isBold ? 'w emph' : 'w';
+            w.textContent = tok;
+            w.addEventListener('click', () => {
+              currentIdx = idx;
+              if (adlibOn) relockScript();
+              updateHighlight(true);
+            });
+            wordEls.push(w);
+            p.appendChild(w);
+          }
+        });
+      });
+      demoCopy.appendChild(p);
+    });
+  }
+
+  function updateHighlight(scrollToWord = false) {
+    if (!wordEls.length) return;
+    currentIdx = Math.max(0, Math.min(currentIdx, wordEls.length - 1));
+    const curEl = wordEls[currentIdx];
+    const curTop = curEl.offsetTop;
+    wordEls.forEach((el, i) => {
+      el.classList.toggle('past', i < currentIdx);
+      el.classList.toggle('now', i === currentIdx);
+      el.classList.toggle('curline', Math.abs(el.offsetTop - curTop) < 16);
+    });
+    demoBar.style.width = `${(wordEls.length > 1 ? (currentIdx / (wordEls.length - 1)) * 100 : 0).toFixed(1)}%`;
+    if (scrollToWord && !demoShell.classList.contains('read-all')) {
+      const target = curTop - demoStage.clientHeight * 0.35 + curEl.offsetHeight * 0.5;
+      demoStage.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+    }
+  }
+
+  function updateStatusUI() {
+    demoStatus.className = 'status-chip';
+    demoDot.className = 'dot';
+    reanchorBtn.classList.toggle('show', adlibOn);
+    if (adlibOn) {
+      demoStatus.classList.add('searching');
+      demoDot.classList.add('dot-pulse');
+      demoStatusText.textContent = 'Ad-libbing · Searching…';
+    } else if (voiceOn) {
+      demoStatus.classList.add('live');
+      demoDot.classList.add('dot-pulse');
+      demoStatusText.textContent = 'Listening (preview)';
+    } else if (autoOn) {
+      demoStatus.classList.add('auto');
+      demoStatusText.textContent = 'Auto-scroll';
+    } else {
+      demoStatusText.textContent = 'Mic off';
+    }
+  }
+
+  function stopVoice() {
+    voiceOn = false;
+    clearTimeout(voiceTimer);
+    micLevelFill.style.width = '0%';
+    simVoiceBtn.classList.remove('is-live');
+    simVoiceBtn.setAttribute('aria-pressed', 'false');
+    simVoiceLabel.textContent = 'Start mic';
+    updateStatusUI();
+  }
+
+  function stepVoice() {
+    if (!voiceOn) return;
+    if (adlibOn) {
+      micLevelFill.style.width = `${30 + Math.round(Math.random() * 52)}%`;
+      voiceTimer = setTimeout(stepVoice, 280);
+      return;
+    }
+    if (currentIdx >= wordEls.length - 1) {
+      stopVoice();
+      showToast('End of script');
+      return;
+    }
+    const t = wordEls[currentIdx].textContent || '';
+    const extra = /[.?!]$/.test(t) ? 250 : /[,—;:]$/.test(t) ? 120 : 0;
+    micLevelFill.style.width = `${36 + Math.round(Math.random() * 55)}%`;
+    currentIdx += 1;
+    updateHighlight(true);
+    voiceTimer = setTimeout(stepVoice, 340 + extra);
+  }
+
+  function stopAuto() {
+    autoOn = false;
+    cancelAnimationFrame(autoRaf);
+    simAutoBtn.setAttribute('aria-pressed', 'false');
+    updateStatusUI();
+  }
+
+  function autoTick(ts) {
+    if (!autoOn) return;
+    if (!autoLast) autoLast = ts;
+    const dt = (ts - autoLast) / 1000;
+    autoLast = ts;
+    if (!adlibOn && !demoShell.classList.contains('read-all')) {
+      demoStage.scrollTop += 44 * dt;
+      const maxScroll = Math.max(1, demoStage.scrollHeight - demoStage.clientHeight);
+      demoBar.style.width = `${Math.min(100, (demoStage.scrollTop / maxScroll) * 100).toFixed(1)}%`;
+      if (demoStage.scrollTop >= maxScroll - 2) { stopAuto(); return; }
+    }
+    autoRaf = requestAnimationFrame(autoTick);
+  }
+
+  function relockScript() {
+    adlibOn = false;
+    simAdlibBtn.setAttribute('aria-pressed', 'false');
+    demoMarker.classList.remove('relock-pulse');
+    void demoMarker.offsetWidth;
+    demoMarker.classList.add('relock-pulse');
+    updateStatusUI();
+    showToast('Back on script');
+  }
+
+  simVoiceBtn.addEventListener('click', () => {
+    if (voiceOn) stopVoice();
+    else {
+      stopAuto();
+      if (currentIdx >= wordEls.length - 1) currentIdx = 0;
+      voiceOn = true;
+      simVoiceBtn.classList.add('is-live');
+      simVoiceBtn.setAttribute('aria-pressed', 'true');
+      simVoiceLabel.textContent = 'Stop mic';
+      updateStatusUI();
+      updateHighlight(true);
+      voiceTimer = setTimeout(stepVoice, 260);
+    }
+  });
+  simAutoBtn.addEventListener('click', () => {
+    if (autoOn) stopAuto();
+    else {
+      stopVoice();
+      autoOn = true; autoLast = 0;
+      simAutoBtn.setAttribute('aria-pressed', 'true');
+      updateStatusUI();
+      autoRaf = requestAnimationFrame(autoTick);
+    }
+  });
+  simAdlibBtn.addEventListener('click', () => {
+    if (adlibOn) relockScript();
+    else {
+      adlibOn = true;
+      simAdlibBtn.setAttribute('aria-pressed', 'true');
+      updateStatusUI();
+      showToast('Searching…');
+    }
+  });
+  reanchorBtn.addEventListener('click', relockScript);
+
+  readAllBtn.addEventListener('click', () => {
+    const next = !demoShell.classList.contains('read-all');
+    demoShell.classList.toggle('read-all', next);
+    readAllBtn.setAttribute('aria-pressed', String(next));
+    if (next) demoStage.scrollTop = 0;
+    else updateHighlight(true);
+  });
+
+  document.querySelectorAll('[data-width]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-width]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      btn.setAttribute('aria-pressed', 'true');
+      demoCopy.style.setProperty('--demo-col', btn.dataset.width);
+      setTimeout(() => updateHighlight(false), 180);
+    });
+  });
+
+  function setDemoSize(next) {
+    demoSize = Math.max(24, Math.min(52, next));
+    demoCopy.style.setProperty('--demo-size', `${demoSize}px`);
+    sizeVal.textContent = String(demoSize);
+  }
+  document.getElementById('sizeDownBtn').addEventListener('click', () => setDemoSize(demoSize - 4));
+  document.getElementById('sizeUpBtn').addEventListener('click', () => setDemoSize(demoSize + 4));
+  document.getElementById('demoResetBtn').addEventListener('click', () => {
+    stopVoice(); stopAuto(); currentIdx = 0;
+    if (adlibOn) relockScript();
+    updateHighlight(true);
+    showToast('Back to top');
+  });
+  document.getElementById('demoFocusBtn').addEventListener('click', () => demoShell.classList.add('is-focus'));
+  document.getElementById('exitFocusBtn').addEventListener('click', () => demoShell.classList.remove('is-focus'));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && demoShell.classList.contains('is-focus')) demoShell.classList.remove('is-focus');
+  });
+
+  renderScript();
+  updateHighlight(false);
+  updateStatusUI();
+
+  /* 2. Wireless QR Toggle (Example Pattern) */
+  const tabDisplay = document.getElementById('tabDisplay');
+  const tabRemote = document.getElementById('tabRemote');
+  const qrBox = document.getElementById('qrBox');
+  const qrRoleHint = document.getElementById('qrRoleHint');
+
+  function drawQR(seedStr) {
+    let seed = 0;
+    for (let i = 0; i < seedStr.length; i++) seed = (seed * 31 + seedStr.charCodeAt(i)) >>> 0;
+    const n = 21;
+    let rects = '';
+    const isFinder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+    const finderBit = (r, c) => {
+      const lr = r >= n - 7 ? r - (n - 7) : r;
+      const lc = c >= n - 7 ? c - (n - 7) : c;
+      return lr === 0 || lr === 6 || lc === 0 || lc === 6 || (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4);
+    };
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        let on = false;
+        if (isFinder(r, c)) on = finderBit(r, c);
+        else { seed = (seed * 1664525 + 1013904223) >>> 0; on = (seed & 0x3) !== 0 && ((seed >>> 4) & 1) === 1; }
+        if (on) rects += `<rect x="${c}" y="${r}" width="1" height="1" rx="0.15" fill="#18181b"/>`;
+      }
+    }
+    qrBox.innerHTML = `<svg viewBox="0 0 ${n} ${n}" width="118" height="118" aria-hidden="true">${rects}</svg>`;
+  }
+  function setQrMode(mode) {
+    tabDisplay.setAttribute('aria-selected', String(mode === 'display'));
+    tabRemote.setAttribute('aria-selected', String(mode === 'remote'));
+    qrRoleHint.textContent = mode === 'display' ? 'Read-only second screen' : 'Touch remote with controls & script editor';
+    drawQR(mode);
+  }
+  tabDisplay.addEventListener('click', () => setQrMode('display'));
+  tabRemote.addEventListener('click', () => setQrMode('remote'));
+  setQrMode('display');
+
+  /* 3. Remappable Keybinds List (matches Pace Settings) */
+  const KEYBINDS = [
+    ['Start / Stop', 'Space'], ['Auto-scroll', 'P'], ['Line up', '↑'], ['Line down', '↓'],
+    ['Paragraph up', null], ['Paragraph down', null], ['Back to top', null], ['Read all', 'R'],
+    ['Camera preview', 'C'], ['Mirror horizontally', 'H'], ['Flip vertically', 'V'], ['Always on top', 'T'],
+    ['Speed −10 WPM', '['], ['Speed +10 WPM', ']'], ['Script editor', 'S'], ['Focus mode', null], ['Re-anchor', null]
+  ];
+  const keybindGrid = document.getElementById('keybindGrid');
+  KEYBINDS.forEach(([label, key]) => {
+    const row = document.createElement('div');
+    row.className = 'kb-row';
+    const name = document.createElement('span');
+    name.textContent = label;
+    const badge = key
+      ? Object.assign(document.createElement('kbd'), { textContent: key })
+      : Object.assign(document.createElement('span'), { className: 'kb-unbound', textContent: 'Unbound' });
+    row.append(name, badge);
+    keybindGrid.appendChild(row);
+  });
+})();
+</script>
+</body>
+</html>

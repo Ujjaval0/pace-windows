@@ -22,7 +22,7 @@ English speech recognition runs offline using [sherpa-onnx Streaming Zipformer (
 
 ## Quick Start (Setup & Run)
 
-From PowerShell inside `cue-windows\`:
+From PowerShell inside `Pace\`:
 
 ```powershell
 .\scripts\setup.ps1

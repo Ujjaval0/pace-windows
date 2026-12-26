@@ -22,6 +22,31 @@ if str(ROOT) not in sys.path:
 from app import paths, scripts_store, server
 
 
+def _make_simple_pdf(text: str) -> bytes:
+    safe = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 12 Tf 72 720 Td ({safe}) Tj ET".encode("latin-1")
+    objs = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+        b"3 0 obj << /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /MediaBox [0 0 612 792] /Contents 5 0 R >> endobj\n",
+        b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+        f"5 0 obj << /Length {len(stream)} >> stream\n".encode("ascii") + stream + b"\nendstream endobj\n",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objs:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref_pos = len(out)
+    out.extend(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets[1:]:
+        out.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    out.extend(
+        f"trailer << /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    )
+    return bytes(out)
+
+
 def _make_docx(document_xml: str, extra_entries: dict[str, bytes] | None = None, compress: int = zipfile.ZIP_DEFLATED) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=compress) as zf:
@@ -238,9 +263,38 @@ class ScriptsStoreUnitTest(unittest.TestCase):
 
         # Unsupported extension and oversized raw upload rejected
         with self.assertRaises(ValueError):
-            scripts_store.parse_imported_script("script.pdf", b"%PDF-1.4")
+            scripts_store.parse_imported_script("script.exe", b"MZ")
         with self.assertRaises(ValueError):
             scripts_store.parse_imported_script("huge.txt", b"a" * (scripts_store.MAX_IMPORT_BYTES + 1))
+
+    def test_import_pdf_and_folders_lifecycle(self) -> None:
+        pdf_bytes = _make_simple_pdf("Hello from a PDF script")
+        parsed = scripts_store.parse_imported_script("deck.pdf", pdf_bytes)
+        self.assertEqual(parsed["format"], "pdf")
+        self.assertEqual(parsed["title"], "deck")
+        self.assertIn("Hello from a PDF script", parsed["body"])
+
+        with self.assertRaises(ValueError):
+            scripts_store.parse_imported_script("fake.pdf", b"not a pdf")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(paths, "user_data_dir", return_value=Path(tmp)):
+                self.assertEqual(scripts_store.list_folders(), [])
+                folders = scripts_store.create_folder("Podcasts")
+                self.assertEqual(folders, ["Podcasts"])
+                # Case-insensitive dedup
+                self.assertEqual(scripts_store.create_folder("podcasts"), ["Podcasts"])
+                with self.assertRaises(ValueError):
+                    scripts_store.create_folder("bad/name")
+
+                s1 = scripts_store.create_script({"title": "Ep 1", "folder": "Podcasts", "body": "Hi there"})
+                renamed = scripts_store.rename_folder("Podcasts", "Shows")
+                self.assertEqual(renamed, ["Shows"])
+                self.assertEqual(scripts_store.get_script(s1["id"])["folder"], "Shows")
+
+                after_del = scripts_store.delete_folder("Shows")
+                self.assertEqual(after_del, [])
+                self.assertEqual(scripts_store.get_script(s1["id"])["folder"], "")
 
 
 class ScriptsHttpApiTest(unittest.IsolatedAsyncioTestCase):
@@ -287,7 +341,27 @@ class ScriptsHttpApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(st, 200)
         self.assertNotIn("server", hdrs)
         self.assertEqual(hdrs.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'")
-        self.assertEqual(json.loads(raw), {"scripts": []})
+        self.assertEqual(json.loads(raw), {"scripts": [], "folders": []})
+
+        # Create folder via HTTP
+        f_payload = json.dumps({"name": "Interviews"}).encode("utf-8")
+        st, _, raw = await asyncio.to_thread(_http_req, "127.0.0.1", self.port, "POST", "/api/scripts/folders", f_payload, json_hdrs)
+        self.assertEqual(st, 201)
+        self.assertEqual(json.loads(raw)["folders"], ["Interviews"])
+
+        # Import .pdf via HTTP
+        pdf_b64 = base64.b64encode(_make_simple_pdf("PDF via HTTP")).decode("ascii")
+        pdf_imp = json.dumps({"filename": "slides.pdf", "contentBase64": pdf_b64}).encode("utf-8")
+        st, _, raw = await asyncio.to_thread(_http_req, "127.0.0.1", self.port, "POST", "/api/scripts/import", pdf_imp, json_hdrs)
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["format"], "pdf")
+        self.assertIn("PDF via HTTP", json.loads(raw)["body"])
+
+        # Delete folder via HTTP
+        d_payload = json.dumps({"name": "Interviews"}).encode("utf-8")
+        st, _, raw = await asyncio.to_thread(_http_req, "127.0.0.1", self.port, "DELETE", "/api/scripts/folders", d_payload, json_hdrs)
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["folders"], [])
 
         # Create
         payload = json.dumps({"title": "Launch Video", "folder": "YT", "body": "HOST: Hello [PAUSE 1s] world"}).encode("utf-8")

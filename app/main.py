@@ -265,6 +265,50 @@ class PaceApi:
                 "opacity": float(self._state.get("opacity", MAX_WINDOW_OPACITY)),
             }
 
+    def save_script_file(self, filename: str, content: str) -> dict[str, Any]:
+        """Open a native Save As dialog and write the script as UTF-8 Markdown (.md)."""
+        if not isinstance(filename, str) or not isinstance(content, str):
+            return {"ok": False, "error": "Invalid file payload"}
+        if len(content) > 500_000:
+            return {"ok": False, "error": "Script too large to export"}
+        reader_win = self._get_reader_win()
+        if reader_win is None:
+            return {"ok": False, "error": "Window not ready"}
+
+        base = os.path.basename(filename.replace("\\", "/")).strip()
+        stem = os.path.splitext(base)[0].strip() or "pace-script"
+        safe_stem = "".join(ch if ch.isalnum() or ch in "-_ " else "-" for ch in stem).strip(" -_") or "pace-script"
+        default_name = f"{safe_stem}.md"
+
+        try:
+            import webview as _webview
+            dialog_type = getattr(getattr(_webview, "FileDialog", None), "SAVE", None)
+            if dialog_type is None:
+                dialog_type = _webview.SAVE_DIALOG
+            result = reader_win.create_file_dialog(
+                dialog_type,
+                save_filename=default_name,
+                file_types=("Markdown files (*.md)", "All files (*.*)"),
+            )
+        except Exception as exc:
+            return {"ok": False, "error": f"Could not open save dialog: {exc}"}
+
+        if not result:
+            return {"ok": True, "cancelled": True}
+
+        target = result[0] if isinstance(result, (list, tuple)) else result
+        if not target or not isinstance(target, str):
+            return {"ok": True, "cancelled": True}
+        if not target.lower().endswith(".md"):
+            target = f"{target}.md"
+
+        try:
+            from pathlib import Path as _Path
+            _Path(target).write_text(content, encoding="utf-8")
+        except OSError as exc:
+            return {"ok": False, "error": f"Could not save file: {exc}"}
+        return {"ok": True, "path": target, "filename": os.path.basename(target)}
+
 
 def _ensure_std_streams() -> None:
     """Prevent crashes when stdout/stderr are None under PyInstaller --noconsole."""

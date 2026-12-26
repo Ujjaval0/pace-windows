@@ -45,6 +45,9 @@ MAX_ALIAS_LEN = 32
 MAX_ALIAS_FILE_BYTES = 32 * 1024
 MAX_VOICE_CONNECTIONS = 4
 MAX_AUDIO_FRAME_BYTES = 16 * 1024
+MAX_BUFFERED_AUDIO_BYTES = 160 * 1024  # ~5 s of 16 kHz PCM16 mono
+ASR_DECODING_METHOD = "greedy_search"
+ASR_NUM_THREADS = 1
 MAX_HOTWORDS_INPUT = 100
 MAX_HOTWORD_LEN = 40
 HOTWORD_MIN_INTERVAL_SECONDS = 0.1
@@ -315,19 +318,28 @@ def _load_speech_engine() -> tuple[object | None, _HotwordTokenizer | None, str 
             encoder=str(required["encoder"]),
             decoder=str(required["decoder"]),
             joiner=str(required["joiner"]),
-            num_threads=2,
+            num_threads=ASR_NUM_THREADS,
             sample_rate=16000,
             feature_dim=80,
-            decoding_method="modified_beam_search",
-            max_active_paths=4,
-            hotwords_score=1.8,
+            decoding_method=ASR_DECODING_METHOD,
+            max_active_paths=4 if ASR_DECODING_METHOD == "modified_beam_search" else 1,
+            hotwords_score=1.8 if ASR_DECODING_METHOD == "modified_beam_search" else 0.0,
             enable_endpoint_detection=True,
-            rule1_min_trailing_silence=1.8,
-            rule2_min_trailing_silence=0.6,
-            rule3_min_utterance_length=15.0,
+            rule1_min_trailing_silence=1.6,
+            rule2_min_trailing_silence=0.45,
+            rule3_min_utterance_length=12.0,
             provider="cpu",
         )
-        tokenizer = _HotwordTokenizer(required["tokens"])
+        # Warm up the ONNX Runtime session once so the first spoken word has no cold-start spike.
+        warmup_stream = recognizer.create_stream()
+        warmup_stream.accept_waveform(16000, [0.0] * 8000)
+        while recognizer.is_ready(warmup_stream):
+            recognizer.decode_stream(warmup_stream)
+        tokenizer = (
+            _HotwordTokenizer(required["tokens"])
+            if ASR_DECODING_METHOD == "modified_beam_search"
+            else None
+        )
         models.set_loaded_pack_id(pack_id)
         return recognizer, tokenizer, None
     except Exception as exc:  # pragma: no cover - hardware/runtime specific
@@ -553,7 +565,10 @@ def _handle_scripts_api(req, method: str, req_path: str, expected_origin: str) -
             return _json_response(
                 200,
                 "OK",
-                {"scripts": scripts_store.list_scripts()},
+                {
+                    "scripts": scripts_store.list_scripts(),
+                    "folders": scripts_store.list_folders(),
+                },
                 head_only=head_only,
             )
         if method == "POST":
@@ -575,6 +590,51 @@ def _handle_scripts_api(req, method: str, req_path: str, expected_origin: str) -
             "Method Not Allowed",
             {"error": "Method not allowed"},
             extra_headers={"Allow": "GET, HEAD, POST"},
+        )
+
+    if req_path == "/api/scripts/folders":
+        if method in ("GET", "HEAD"):
+            return _json_response(
+                200,
+                "OK",
+                {"folders": scripts_store.list_folders()},
+                head_only=head_only,
+            )
+        guard = _check_write_guards()
+        if guard is not None:
+            return guard
+        data, err = _require_json()
+        if err is not None:
+            return err
+        if method == "POST":
+            try:
+                folders = scripts_store.create_folder(data.get("name"))
+            except ValueError as exc:
+                return _json_response(400, "Bad Request", {"error": str(exc)})
+            except OSError:
+                return _json_response(500, "Internal Server Error", {"error": "Could not create folder"})
+            return _json_response(201, "Created", {"ok": True, "folders": folders})
+        if method == "PUT":
+            try:
+                folders = scripts_store.rename_folder(data.get("oldName"), data.get("newName"))
+            except ValueError as exc:
+                return _json_response(400, "Bad Request", {"error": str(exc)})
+            except OSError:
+                return _json_response(500, "Internal Server Error", {"error": "Could not rename folder"})
+            return _json_response(200, "OK", {"ok": True, "folders": folders})
+        if method == "DELETE":
+            try:
+                folders = scripts_store.delete_folder(data.get("name"))
+            except ValueError as exc:
+                return _json_response(400, "Bad Request", {"error": str(exc)})
+            except OSError:
+                return _json_response(500, "Internal Server Error", {"error": "Could not delete folder"})
+            return _json_response(200, "OK", {"ok": True, "folders": folders})
+        return _json_response(
+            405,
+            "Method Not Allowed",
+            {"error": "Method not allowed"},
+            extra_headers={"Allow": "GET, HEAD, POST, PUT, DELETE"},
         )
 
     if req_path == "/api/scripts/import":
@@ -927,11 +987,68 @@ async def run_server(
         loop = asyncio.get_running_loop()
         last = ""
         last_hw_ts = 0.0
+        pending_pcm = bytearray()
+        pending_reset = False
+        pending_hotwords: list[str] | None = None
+        wake = asyncio.Event()
+        worker_task: asyncio.Task | None = None
         try:
             default_hw = hw_tokenizer.encode_list([]) if hw_tokenizer is not None else ""
-            stream = await loop.run_in_executor(executor, recognizer.create_stream, default_hw or None)
+            stream = await loop.run_in_executor(
+                executor,
+                recognizer.create_stream,
+                default_hw or None,
+            )
             await _send_ws_json(ws, {"type": "aliases", "aliases": _load_aliases()})
+
+            async def _voice_worker() -> None:
+                nonlocal stream, last, pending_reset, pending_hotwords
+                while True:
+                    await wake.wait()
+                    wake.clear()
+                    do_reset = pending_reset
+                    hw_words = pending_hotwords
+                    pending_reset = False
+                    pending_hotwords = None
+                    batch = bytes(pending_pcm)
+                    pending_pcm.clear()
+
+                    if hw_words is not None and hw_tokenizer is not None:
+                        hw_str = hw_tokenizer.encode_list(hw_words)
+                        stream = await loop.run_in_executor(
+                            executor,
+                            recognizer.create_stream,
+                            hw_str or None,
+                        )
+                        last = ""
+                        do_reset = False
+                    if do_reset:
+                        await loop.run_in_executor(executor, recognizer.reset, stream)
+                        last = ""
+                    if not batch:
+                        continue
+                    is_final, words = await loop.run_in_executor(
+                        executor,
+                        _accept_audio,
+                        recognizer,
+                        stream,
+                        batch,
+                    )
+                    # Discard stale pre-reset transcripts if a reset/hotwords arrived while decoding.
+                    if pending_reset or pending_hotwords is not None:
+                        continue
+                    if is_final or words != last:
+                        await asyncio.wait_for(
+                            ws.send(json.dumps([words, is_final])),
+                            timeout=WS_SEND_TIMEOUT_SECONDS,
+                        )
+                    last = "" if is_final else words
+
+            worker_task = asyncio.create_task(_voice_worker())
             async for data in ws:
+                if worker_task.done():
+                    worker_task.result()
+                    break
                 if isinstance(data, str):
                     try:
                         msg = json.loads(data)
@@ -940,23 +1057,23 @@ async def run_server(
                     if isinstance(msg, dict):
                         cmd = msg.get("cmd")
                         if cmd == "reset":
-                            await loop.run_in_executor(executor, recognizer.reset, stream)
-                            last = ""
+                            pending_pcm.clear()
+                            pending_reset = True
+                            wake.set()
                         elif cmd == "hotwords" and hw_tokenizer is not None:
                             now = time.monotonic()
                             if now - last_hw_ts < HOTWORD_MIN_INTERVAL_SECONDS:
                                 continue
                             raw_words = msg.get("words") or []
                             if isinstance(raw_words, list):
-                                trimmed = [
+                                pending_hotwords = [
                                     str(w)[:MAX_HOTWORD_LEN]
                                     for w in raw_words[:MAX_HOTWORDS_INPUT]
                                     if isinstance(w, str)
                                 ]
-                                hw_str = hw_tokenizer.encode_list(trimmed)
-                                stream = await loop.run_in_executor(executor, recognizer.create_stream, hw_str or None)
-                                last = ""
+                                pending_pcm.clear()
                                 last_hw_ts = now
+                                wake.set()
                         elif cmd == "aliases_get":
                             await _send_ws_json(ws, {"type": "aliases", "aliases": _load_aliases()})
                         elif cmd == "aliases_save":
@@ -976,13 +1093,27 @@ async def run_server(
                 if len(data) > MAX_AUDIO_FRAME_BYTES:
                     await ws.close(1009, "Audio frame too large")
                     return
-                is_final, words = await loop.run_in_executor(executor, _accept_audio, recognizer, stream, data)
-                if is_final or words != last:
-                    await asyncio.wait_for(ws.send(json.dumps([words, is_final])), timeout=WS_SEND_TIMEOUT_SECONDS)
-                last = "" if is_final else words
+                usable = len(data) - (len(data) % 2)
+                if usable <= 0:
+                    continue
+                pending_pcm.extend(data[:usable])
+                if len(pending_pcm) > MAX_BUFFERED_AUDIO_BYTES:
+                    # Drop oldest complete PCM16 samples so tracking stays live under extreme stalls.
+                    overflow = len(pending_pcm) - MAX_BUFFERED_AUDIO_BYTES
+                    overflow += overflow % 2
+                    del pending_pcm[:overflow]
+                wake.set()
+            if worker_task is not None and not worker_task.done() and (pending_pcm or pending_reset or pending_hotwords is not None):
+                wake.set()
         except (ConnectionClosed, TimeoutError, OSError):
             pass
         finally:
+            if worker_task is not None:
+                worker_task.cancel()
+                try:
+                    await worker_task
+                except (asyncio.CancelledError, ConnectionClosed, TimeoutError, OSError):
+                    pass
             active_voice.discard(ws)
 
     async def _serve_loop() -> None:

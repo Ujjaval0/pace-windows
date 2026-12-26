@@ -1,5 +1,5 @@
 {
-  "name": "pace-windows-tests",
+  "name": "pace-tests",
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.cjs"

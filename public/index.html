@@ -258,7 +258,7 @@ footer .seg button[aria-pressed=true]:hover, .seg button[aria-pressed=true]:hove
 
 /* Drag-and-drop import highlight */
 #stage.drop-active::after,dialog.side-panel.drop-active::after{
-  content:"Drop .txt, .md, .srt, or .docx to import";
+  content:"Drop .txt, .md, .srt, .docx, or .pdf to import";
   position:absolute;inset:12px;z-index:40;display:grid;place-items:center;
   border:2px dashed var(--accent);border-radius:16px;
   background:rgba(24,24,27,.06);backdrop-filter:blur(2px);
@@ -298,21 +298,43 @@ footer .seg button[aria-pressed=true]:hover, .seg button[aria-pressed=true]:hove
   flex:1;min-height:0;display:flex;flex-direction:column;gap:8px
 }
 .meta-row{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
-.meta-row input,#libSearch,#libFolderFilter{
+.meta-row input,.meta-row select,#libSearch,#newFolderInput{
   width:100%;min-height:32px;padding:0 10px;border-radius:8px;
   background:var(--bg);color:var(--text);border:1px solid var(--border-strong);
   font:12.5px var(--font)
 }
-.meta-row input:focus,#libSearch:focus,#libFolderFilter:focus{
+.meta-row input:focus,.meta-row select:focus,#libSearch:focus,#newFolderInput:focus{
   outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)
 }
 .lib-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .lib-toolbar button{min-height:29px;padding:0 9px;font-size:12px}
-.lib-filters{display:grid;grid-template-columns:1.3fr 1fr auto;gap:6px;align-items:center}
+#writeStatus{font-size:11.5px;color:var(--secondary);font-weight:500;margin-left:auto}
+#writeStatus.err{color:var(--danger-text)}
+.lib-filters{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:center}
+#newFolderBar{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:center}
+#libBreadcrumb{
+  display:flex;align-items:center;gap:6px;
+  padding:5px 8px;border-radius:9px;background:var(--bg);border:1px solid var(--border)
+}
+#libBreadcrumbName{
+  font-size:13px;font-weight:600;color:var(--text);margin-right:auto;
+  display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
 #libList{
   list-style:none;margin:0;padding:0;flex:1;min-height:0;overflow-y:auto;
   display:flex;flex-direction:column;gap:7px
 }
+.lib-folder-card{
+  background:var(--bg);border:1px solid var(--border-strong);border-radius:11px;
+  padding:9px 11px;display:flex;align-items:center;gap:9px;cursor:pointer;
+  transition:border-color .14s ease,background .14s ease
+}
+.lib-folder-card:hover{background:var(--surface-2);border-color:var(--accent)}
+.lib-folder-card svg{color:var(--accent);width:18px;height:18px}
+.lib-folder-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.lib-folder-name{font-size:13.5px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib-folder-count{font-size:11.5px;color:var(--muted)}
+.lib-folder-open-btn{min-height:26px;padding:0 8px;font-size:11.5px;border-radius:7px}
 .lib-item{
   background:var(--bg);border:1px solid var(--border);border-radius:11px;
   padding:9px 11px;display:flex;flex-direction:column;gap:6px
@@ -514,31 +536,8 @@ footer .icon{padding:0 8px}
 .on #status::before{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .on.paused #status{color:var(--secondary)}
 .on.paused #status::before{background:var(--secondary);box-shadow:0 0 0 3px var(--secondary-soft)}
-.on.searching #status{color:#b45309}
-[data-theme="cobalt"] .on.searching #status{color:#fbbf24}
-.on.searching #status::before{background:#d97706;box-shadow:0 0 0 3px rgba(217,119,6,.22);animation:pace-pulse 1s ease-in-out infinite}
-[data-theme="cobalt"] .on.searching #status::before{background:#fbbf24;box-shadow:0 0 0 3px rgba(251,191,36,.22)}
 .auto-on #status{color:var(--secondary)}
 .auto-on #status::before{background:var(--secondary);box-shadow:0 0 0 3px var(--secondary-soft)}
-#reanchorBtn{
-  min-height:22px;min-width:auto;padding:0 8px;border-radius:999px;
-  font:600 11px var(--font);background:rgba(217,119,6,.12);color:#b45309;
-  border:1px solid rgba(217,119,6,.32)
-}
-[data-theme="cobalt"] #reanchorBtn{background:rgba(251,191,36,.14);color:#fbbf24;border-color:rgba(251,191,36,.34)}
-#reanchorBtn:hover{background:rgba(217,119,6,.22)}
-#marker.relock-pulse{animation:marker-relock .65s ease-out}
-@keyframes marker-relock{
-  0%{transform:scaleY(1.35);box-shadow:0 0 0 0 rgba(217,45,32,.48)}
-  50%{transform:scaleY(1.1);box-shadow:0 0 0 9px rgba(217,45,32,0)}
-  100%{transform:scaleY(1);box-shadow:0 0 0 0 rgba(217,45,32,0)}
-}
-[data-theme="cobalt"] #marker.relock-pulse{animation-name:marker-relock-cobalt}
-@keyframes marker-relock-cobalt{
-  0%{transform:scaleY(1.35);box-shadow:0 0 0 0 rgba(96,165,250,.55)}
-  50%{transform:scaleY(1.1);box-shadow:0 0 0 9px rgba(96,165,250,0)}
-  100%{transform:scaleY(1);box-shadow:0 0 0 0 rgba(96,165,250,0)}
-}
 #level{width:64px;height:4px;background:var(--surface-3);display:none;border-radius:99px;overflow:hidden}
 .on #level{display:inline-block}
 #volume{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--secondary));transition:width .08s}
@@ -693,15 +692,6 @@ kbd{
 .pack-actions button{min-height:26px;padding:0 9px;font-size:11.5px;border-radius:7px}
 #modelsNotice{font-size:11.5px;color:var(--muted);margin:0}
 #modelsNotice.warn{color:var(--danger-text)}
-
-/* Verified Voice Command Chips */
-.cmd-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-.cmd-group-label{font-size:11px;font-weight:600;color:var(--muted);min-width:36px}
-.cmd-chip{
-  font:500 11px var(--font);color:var(--text);
-  background:var(--surface-2);border:1px solid var(--border);
-  border-radius:999px;padding:2.5px 8px;line-height:1.3
-}
 
 /* Voice edit review dialog */
 #review{width:min(780px,94vw)}
@@ -863,7 +853,7 @@ kbd{
 </div>
 <div id="meter"><div id="bar"></div></div>
 <footer>
-<div id="signal"><div><span id="status" role="status">Mic off</span><span id="level"><span id="volume"></span></span><span id="takeClock" hidden>00:00</span><span id="paceBadge" class="pace-badge" hidden>On pace</span><button id="reanchorBtn" type="button" hidden aria-label="Re-anchor speech tracking to current line">Re-anchor</button></div><span id="heard"></span></div>
+<div id="signal"><div><span id="status" role="status">Mic off</span><span id="level"><span id="volume"></span></span><span id="takeClock" hidden>00:00</span><span id="paceBadge" class="pace-badge" hidden>On pace</span></div><span id="heard"></span></div>
 <button id="readAll" aria-pressed="false" title="Show entire script evenly lit (R)" aria-keyshortcuts="R"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Read all</span></button>
 <span class="nav-sep" aria-hidden="true"></span>
 <div class="seg width-seg" role="group" aria-label="Reading column width">
@@ -880,8 +870,6 @@ kbd{
 <span class="nav-sep" aria-hidden="true"></span>
 <div class="nav-group">
   <button class="icon" id="reset" aria-label="Restart" title="Back to top"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg></button>
-  <button class="icon" id="mirror" aria-pressed="false" aria-label="Mirror horizontally" title="Mirror horizontally (H)" aria-keyshortcuts="H"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l-5 5 5 5V7zm8 0 5 5-5 5V7z"/></svg></button>
-  <button class="icon" id="vertical" aria-pressed="false" aria-label="Flip vertically" title="Flip vertically (V)" aria-keyshortcuts="V"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 8l5-5 5 5H7zm0 8 5 5 5-5H7z"/></svg></button>
   <button class="icon" id="camBtn" aria-pressed="false" title="Toggle camera preview (C)" aria-label="Toggle camera preview" aria-keyshortcuts="C"><svg viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></button>
   <button class="icon" id="focus" aria-label="Focus mode" title="Hide controls"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
 </div>
@@ -898,6 +886,7 @@ kbd{
     </div>
   </div>
   <div class="row" style="gap:6px">
+    <button id="writeNewScriptBtn" class="small" type="button" title="Start a new blank script">+ Script</button>
     <button id="expandEditor" class="icon small" type="button" aria-pressed="false" title="Expand editor" aria-label="Expand editor"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
     <button id="clear" class="small" type="button">Clear</button>
   </div>
@@ -905,24 +894,37 @@ kbd{
 <div id="editorWritePane">
   <div class="meta-row">
     <input id="scriptTitle" type="text" maxlength="120" placeholder="Title (optional)" aria-label="Script title">
-    <input id="scriptFolder" type="text" maxlength="60" placeholder="Folder" aria-label="Script folder">
+    <select id="scriptFolder" aria-label="Folder"><option value="">No folder</option></select>
   </div>
   <div class="lib-toolbar">
+    <button id="writeBackBtn" type="button" class="small" hidden aria-label="Back to library">← Back</button>
     <button id="saveToLib" type="button" class="small">Save to library</button>
     <button id="importScriptBtn" type="button" class="small">Import</button>
-    <input id="importFileInput" type="file" accept=".txt,.md,.srt,.docx" hidden aria-label="Import script file">
-    <button id="exportScriptBtn" type="button" class="small">Export</button>
+    <input id="importFileInput" type="file" accept=".txt,.md,.srt,.docx,.pdf" hidden aria-label="Import script file">
+    <button id="exportScriptBtn" type="button" class="small">Export (.md)</button>
+    <span id="writeStatus" hidden role="status"></span>
   </div>
   <textarea aria-label="Script" placeholder="Paste your script… Use [PAUSE 2s] cues, --- dividers, HOST: labels, or **emphasis**." spellcheck="false"></textarea>
 </div>
 <div id="editorLibPane" hidden>
   <div class="lib-filters">
     <input id="libSearch" type="search" placeholder="Search scripts…" aria-label="Search library">
-    <select id="libFolderFilter" aria-label="Filter by folder"><option value="">All folders</option></select>
-    <button id="libNewBtn" type="button" class="small">+ New</button>
+    <button id="libNewFolderBtn" type="button" class="small">+ Folder</button>
+    <button id="libNewBtn" type="button" class="small">+ Script</button>
+  </div>
+  <div id="newFolderBar" hidden>
+    <input id="newFolderInput" type="text" maxlength="60" placeholder="Folder name…" aria-label="New folder name">
+    <button id="createFolderConfirm" type="button" class="small primary">Create</button>
+    <button id="createFolderCancel" type="button" class="small">Cancel</button>
+  </div>
+  <div id="libBreadcrumb" hidden>
+    <button id="libBackBtn" type="button" class="small" aria-label="Back to all folders">← Back</button>
+    <span id="libBreadcrumbName"></span>
+    <button id="libDeleteFolderBtn" type="button" class="small danger">Delete folder</button>
+    <button id="libCancelDeleteFolderBtn" type="button" class="small" hidden>Cancel</button>
   </div>
   <p id="libNotice" hidden></p>
-  <ul id="libList" aria-label="Saved scripts"></ul>
+  <ul id="libList" aria-label="Saved folders and scripts"></ul>
   <p id="libEmpty" hidden>No saved scripts yet. Save one from the Write tab.</p>
 </div>
 <div class="row panel-foot">
@@ -959,20 +961,16 @@ kbd{
   </div>
 </div>
 <div class="settings-card">
-  <h3>Display &amp; window</h3>
+  <h3>Display</h3>
   <label for="eyelineSlider">Eyeline height <span id="eyelineVal">35%</span></label>
   <input id="eyelineSlider" type="range" min="15" max="60" step="1" value="35" aria-label="Eyeline height percentage">
-  <label for="opacitySlider">Overlay opacity <span id="opacityVal">100%</span></label>
-  <input id="opacitySlider" type="range" min="35" max="100" step="5" value="100" aria-label="Overlay opacity percentage">
-  <span class="muted-sm">Window transparency applies in the Pace desktop app.</span>
   <label class="check">
     <input type="checkbox" id="recCountdown" checked>
-    <span>3-2-1 recording countdown</span>
-    <span class="check-hint">Shows a brief countdown before local practice recording starts.</span>
+    <span>Countdown</span>
   </label>
 </div>
 <div class="settings-card">
-  <h3>Audio &amp; pacing</h3>
+  <h3>Audio</h3>
   <label for="micSelect">Microphone
     <select id="micSelect" aria-label="Microphone"><option value="">System default</option></select>
   </label>
@@ -981,12 +979,12 @@ kbd{
   <label for="targetDuration">Target duration <span id="targetDurVal">Off</span></label>
   <div class="row" style="gap:8px;justify-content:flex-start">
     <input id="targetDuration" type="number" min="0" max="120" step="0.5" value="0" aria-label="Target duration in minutes">
-    <span class="muted-sm">min (0 = off)</span>
+    <span class="muted-sm">min</span>
   </div>
   <label class="check">
     <input type="checkbox" id="micProcessing">
     <span>Mic processing</span>
-    <span class="check-hint">Off is cleaner for offline voice recognition.</span>
+    <span class="check-hint">Noise suppression &amp; echo control. Best off for offline voice.</span>
   </label>
   <div class="row" style="padding-top:8px;border-top:1px solid var(--border)">
     <div>
@@ -999,17 +997,11 @@ kbd{
 <div class="settings-card">
   <h3>Shortcuts</h3>
   <div id="shortcutsGrid" class="kbd-grid">
-    <div class="kbd-row"><span>Mic / Auto</span><span class="kbd-keys"><kbd>Space</kbd></span></div>
-    <div class="kbd-row"><span>Read all</span><span class="kbd-keys"><kbd>R</kbd></span></div>
+    <div class="kbd-row"><span>Start / Stop</span><span class="kbd-keys"><kbd>Space</kbd></span></div>
     <div class="kbd-row"><span>Auto-scroll</span><span class="kbd-keys"><kbd>P</kbd></span></div>
-    <div class="kbd-row"><span>Speed ±10</span><span class="kbd-keys"><kbd>[</kbd><kbd>]</kbd></span></div>
+    <div class="kbd-row"><span>Line</span><span class="kbd-keys"><kbd>↑</kbd><kbd>↓</kbd></span></div>
     <div class="kbd-row"><span>Script</span><span class="kbd-keys"><kbd>S</kbd></span></div>
     <div class="kbd-row"><span>Use script</span><span class="kbd-keys"><kbd>Ctrl+Enter</kbd></span></div>
-    <div class="kbd-row"><span>Camera</span><span class="kbd-keys"><kbd>C</kbd></span></div>
-    <div class="kbd-row"><span>Mirror</span><span class="kbd-keys"><kbd>H</kbd></span></div>
-    <div class="kbd-row"><span>Flip</span><span class="kbd-keys"><kbd>V</kbd></span></div>
-    <div class="kbd-row"><span>Always on top</span><span class="kbd-keys"><kbd>T</kbd></span></div>
-    <div class="kbd-row"><span>Line / Clicker</span><span class="kbd-keys"><kbd>↑</kbd><kbd>↓</kbd><kbd>PgUp</kbd><kbd>PgDn</kbd></span></div>
     <div class="kbd-row"><span>Exit focus</span><span class="kbd-keys"><kbd>Esc</kbd></span></div>
   </div>
   <details id="keybindDetails" class="keybind-details">
@@ -1022,31 +1014,9 @@ kbd{
   </details>
 </div>
 <div id="langPacksCard" class="settings-card">
-  <div class="row"><h3>Language packs</h3><span class="muted-sm">100% local</span></div>
+  <div class="row"><h3>Speech model</h3><span class="muted-sm">100% local</span></div>
   <p id="modelsNotice" hidden></p>
-  <ul id="langPackList" class="pack-list" aria-label="Speech recognition language packs"></ul>
-  <p class="muted-sm">Unverified downloads are blocked. Restart Pace after switching packs.</p>
-</div>
-<div id="voiceCmdsCard" class="settings-card">
-  <h3>Voice commands · Say “Prompter” +</h3>
-  <div class="cmd-group">
-    <span class="cmd-group-label">Move</span>
-    <span class="cmd-chip">up</span>
-    <span class="cmd-chip">down</span>
-    <span class="cmd-chip">top</span>
-    <span class="cmd-chip">pause</span>
-    <span class="cmd-chip">resume</span>
-    <span class="cmd-chip">next paragraph</span>
-    <span class="cmd-chip">previous paragraph</span>
-    <span class="cmd-chip">undo</span>
-  </div>
-  <div class="cmd-group">
-    <span class="cmd-group-label">Edit</span>
-    <span class="cmd-chip">remove this part</span>
-    <span class="cmd-chip">replace this sentence with…</span>
-    <span class="cmd-chip">confirm</span>
-    <span class="cmd-chip">cancel</span>
-  </div>
+  <ul id="langPackList" class="pack-list" aria-label="Current speech recognition model"></ul>
 </div>
 <p class="offline-foot">100% offline · Audio never saved</p>
 </dialog>
