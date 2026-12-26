@@ -134,55 +134,168 @@ kbd {
 .dot { width:6px; height:6px; border-radius:50%; background:currentColor; flex-shrink:0; }
 .dot-pulse { animation:pace-pulse 1.05s ease-in-out infinite; }
 @keyframes pace-pulse { 0%,100%{opacity:1} 50%{opacity:.32} }
-@keyframes marker-relock {
-  0% { transform:scaleY(1.35); box-shadow:0 0 0 0 rgba(217,45,32,.48); }
-  50% { transform:scaleY(1.1); box-shadow:0 0 0 10px rgba(217,45,32,0); }
-  100% { transform:scaleY(1); box-shadow:0 0 0 0 rgba(217,45,32,0); }
-}
 
-/* ==================== Header ==================== */
+/* ==================== Header (Floating Glass Pill Navbar) ==================== */
 .site-header {
   position:sticky; top:0; z-index:50;
-  background:rgba(246,244,239,.88);
-  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
-  border-bottom:1px solid var(--border);
+  padding:12px var(--edge) 6px;
+  pointer-events:none;
+  background:linear-gradient(to bottom, rgba(246,244,239,.92) 0%, rgba(246,244,239,.68) 62%, transparent 100%);
+  transition:padding .18s ease;
 }
+.site-header.scrolled { padding-top:8px; }
 .header-inner {
-  display:flex; align-items:center; justify-content:space-between;
-  gap:16px; min-height:58px;
+  pointer-events:auto;
+  width:min(1040px, 100%);
+  margin:0 auto;
+  display:grid;
+  grid-template-columns:1fr auto 1fr;
+  align-items:center;
+  gap:16px;
+  min-height:56px;
+  padding:8px 10px 8px 16px;
+  background:rgba(251,250,247,.82);
+  backdrop-filter:blur(16px) saturate(140%);
+  -webkit-backdrop-filter:blur(16px) saturate(140%);
+  border:1px solid var(--border-strong);
+  border-radius:999px;
+  box-shadow:0 4px 20px rgba(24,24,27,.06), 0 1px 2px rgba(24,24,27,.04);
+  transition:background .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.site-header.scrolled .header-inner {
+  background:rgba(251,250,247,.94);
+  box-shadow:0 10px 30px rgba(24,24,27,.09), 0 1px 3px rgba(24,24,27,.05);
 }
 .brand {
   display:inline-flex; align-items:center; gap:9px;
+  justify-self:start;
   text-decoration:none; color:var(--text);
-  font:700 20px/1 var(--wordmark);
-  letter-spacing:-.02em; font-variation-settings:"wdth" 96;
+  font:700 19px/1 var(--wordmark);
+  letter-spacing:-.025em; font-variation-settings:"wdth" 96;
+  padding:4px 6px 4px 2px;
+  border-radius:999px;
 }
-.site-nav { display:flex; align-items:center; gap:2px; }
+.brand-mark-wrap {
+  width:30px; height:30px;
+  border-radius:9px;
+  background:var(--bg);
+  border:1px solid var(--border-strong);
+  display:inline-flex; align-items:center; justify-content:center;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.7);
+}
+.brand-mark-wrap .icon-mark { width:18px; height:18px; }
+.site-nav {
+  display:inline-flex; align-items:center; gap:2px;
+  justify-self:center;
+  padding:3px;
+  background:rgba(238,235,227,.72);
+  border:1px solid var(--border);
+  border-radius:999px;
+}
 .site-nav a {
   text-decoration:none; color:var(--muted);
-  font-size:13.5px; font-weight:500;
-  padding:6px 11px; border-radius:7px;
-  transition:color .14s, background .14s;
+  font-size:13px; font-weight:500;
+  padding:6px 13px; border-radius:999px;
+  transition:color .14s ease, background .14s ease, box-shadow .14s ease;
+  white-space:nowrap;
 }
-.site-nav a:hover { color:var(--text); background:var(--surface-2); }
-.header-actions { display:flex; align-items:center; gap:8px; }
+.site-nav a:hover { color:var(--text); }
+.site-nav a.is-active {
+  color:var(--text);
+  font-weight:600;
+  background:var(--surface);
+  box-shadow:0 1px 3px rgba(24,24,27,.08), 0 0 0 1px var(--border);
+}
+.header-actions {
+  display:flex; align-items:center; gap:6px;
+  justify-self:end;
+}
 .header-gh {
   background:transparent; border-color:transparent; color:var(--upcoming);
-  font-size:13px; padding:6px 10px;
+  font-size:13px; font-weight:500;
+  padding:7px 11px; border-radius:999px;
+  gap:6px;
 }
 .header-gh:hover { color:var(--text); background:var(--surface-2); }
+.header-dl {
+  border-radius:999px;
+  padding:8px 16px;
+  font-size:13px; font-weight:600;
+  box-shadow:0 2px 8px rgba(24,24,27,.14);
+  gap:6px;
+}
+.header-dl:hover { transform:translateY(-1px); opacity:.92; }
+.nav-toggle {
+  display:none;
+  width:36px; height:36px; padding:0;
+  border-radius:999px;
+  background:var(--bg);
+  border:1px solid var(--border-strong);
+  color:var(--text);
+}
+.mobile-nav {
+  display:none;
+  pointer-events:auto;
+  width:min(1040px, 100%);
+  margin:8px auto 0;
+  padding:10px;
+  background:rgba(251,250,247,.97);
+  backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+  border:1px solid var(--border-strong);
+  border-radius:18px;
+  box-shadow:0 14px 36px rgba(24,24,27,.12);
+  flex-direction:column;
+  gap:2px;
+}
+.mobile-nav.open { display:flex; }
+.mobile-nav a {
+  text-decoration:none; color:var(--text);
+  font-size:14.5px; font-weight:500;
+  padding:10px 12px; border-radius:10px;
+  display:flex; align-items:center; justify-content:space-between;
+}
+.mobile-nav a:hover, .mobile-nav a.is-active { background:var(--surface-2); }
+.mobile-nav-sep { height:1px; background:var(--border); margin:6px 4px; }
 
 /* ==================== Hero ==================== */
 .hero {
-  padding:clamp(42px, 6.5vw, 76px) 0 clamp(28px, 4vw, 42px);
+  position:relative;
+  padding:clamp(34px, 5vw, 60px) 0 clamp(26px, 3.6vw, 40px);
   text-align:center;
 }
+.hero::before {
+  content:"";
+  position:absolute; inset:-84px 0 0;
+  background-image:radial-gradient(rgba(24,24,27,.07) 1px, transparent 1px);
+  background-size:24px 24px;
+  mask-image:radial-gradient(ellipse 68% 68% at 50% 34%, #000 18%, transparent 78%);
+  -webkit-mask-image:radial-gradient(ellipse 68% 68% at 50% 34%, #000 18%, transparent 78%);
+  pointer-events:none;
+  z-index:-1;
+}
+.hero-badge {
+  display:inline-flex; align-items:center; gap:8px;
+  padding:5px 13px 5px 10px;
+  margin:0 auto 20px;
+  background:rgba(251,250,247,.9);
+  border:1px solid var(--border-strong);
+  border-radius:999px;
+  font:500 12.5px/1 var(--font);
+  color:var(--upcoming);
+  box-shadow:0 2px 10px rgba(24,24,27,.05);
+}
+.hero-badge-dot {
+  width:7px; height:7px; border-radius:50%;
+  background:var(--secondary);
+  box-shadow:0 0 0 3px rgba(15,118,110,.16);
+}
+.hero-badge strong { color:var(--text); font-weight:600; }
 .hero h1 {
-  font:700 clamp(38px, 6.2vw, 68px)/1.03 var(--wordmark);
+  font:700 clamp(40px, 6.4vw, 70px)/1.02 var(--wordmark);
   font-variation-settings:"wdth" 96;
-  letter-spacing:-.035em;
+  letter-spacing:-.038em;
   margin:0 auto 18px;
-  max-width:16ch;
+  max-width:15.5ch;
   color:var(--text);
 }
 .hero h1 em {
@@ -194,9 +307,9 @@ kbd {
 }
 .hero-lead {
   margin:0 auto 28px;
-  max-width:50ch;
-  font-size:clamp(16px, 1.4vw, 18px);
-  line-height:1.55;
+  max-width:52ch;
+  font-size:clamp(16px, 1.38vw, 18px);
+  line-height:1.58;
   color:var(--upcoming);
   text-wrap:balance;
 }
@@ -204,13 +317,29 @@ kbd {
   display:flex; align-items:center; justify-content:center;
   flex-wrap:wrap; gap:10px;
 }
+.hero-ctas .btn-primary {
+  box-shadow:0 10px 24px rgba(24,24,27,.16), 0 2px 6px rgba(24,24,27,.08);
+  padding:12px 24px;
+}
+.hero-ctas .btn-primary:hover { transform:translateY(-1px); opacity:.92; }
+.hero-ctas .btn-secondary {
+  background:rgba(251,250,247,.82);
+  padding:12px 22px;
+}
 .hero-meta {
-  margin:18px 0 0;
+  margin:20px 0 0;
   font:500 12.5px/1.4 var(--font);
   color:var(--muted);
-  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px 12px;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px;
 }
-.hero-meta .sep { color:var(--dim); }
+.hero-meta span {
+  display:inline-flex; align-items:center; gap:6px;
+  padding:5px 11px;
+  background:rgba(251,250,247,.72);
+  border:1px solid var(--border);
+  border-radius:999px;
+}
+.hero-meta .icon { width:13.5px; height:13.5px; color:var(--secondary); }
 
 /* ==================== Interactive Pace Window ==================== */
 .preview-section { padding:0 0 clamp(54px, 7vw, 84px); }
@@ -220,6 +349,28 @@ kbd {
   border-radius:16px;
   box-shadow:var(--shadow);
   overflow:hidden;
+}
+/* Scoped theme preview inside the interactive Pace window (matches Cobalt Slate in app) */
+.demo-shell[data-preview-theme="cobalt"] {
+  --bg:#0e131b;
+  --stage-glow:rgba(96,165,250,.09);
+  --surface:#151c27;
+  --surface-2:#1d2635;
+  --surface-3:#273347;
+  --border:rgba(226,232,240,.10);
+  --border-strong:rgba(226,232,240,.18);
+  --text:#f1f5f9;
+  --upcoming:#cbd5e1;
+  --muted:#94a3b8;
+  --dim:#475569;
+  --accent:#60a5fa;
+  --accent-ink:#0b1120;
+  --secondary:#2dd4bf;
+  --secondary-soft:rgba(45,212,191,.13);
+  --danger-bg:rgba(248,113,113,.14);
+  --danger-border:rgba(248,113,113,.36);
+  --danger-text:#fca5a5;
+  color:var(--text);
 }
 .demo-shell.is-focus .demo-header,
 .demo-shell.is-focus .demo-footer,
@@ -278,7 +429,6 @@ kbd {
   background:var(--accent); z-index:4; pointer-events:none;
   transition:opacity .15s ease;
 }
-.demo-marker.relock-pulse { animation:marker-relock .65s ease-out; }
 .demo-shell.read-all .demo-marker { opacity:0; }
 
 .demo-stage {
@@ -341,13 +491,6 @@ kbd {
 .status-chip { display:inline-flex; align-items:center; gap:6px; font-weight:600; color:var(--muted); }
 .status-chip.live { color:var(--accent); }
 .status-chip.auto { color:var(--secondary); }
-.status-chip.searching { color:var(--amber-text); }
-.reanchor-btn {
-  display:none; border-radius:999px; padding:3px 9px;
-  font-size:11px; font-weight:600;
-  background:var(--amber-bg); border-color:var(--amber-border); color:var(--amber-text);
-}
-.reanchor-btn.show { display:inline-flex; }
 .mic-level { width:48px; height:4px; border-radius:999px; background:var(--surface-3); overflow:hidden; }
 .mic-level-fill { height:100%; width:0%; background:linear-gradient(90deg, var(--accent), var(--secondary)); transition:width .08s; }
 .demo-controls { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
@@ -815,15 +958,22 @@ details.faq-item code {
   .wireless-grid { grid-template-columns:1fr; }
   .kbd-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width:720px) {
+@media (max-width:760px) {
+  .header-inner {
+    grid-template-columns:1fr auto;
+    padding:7px 8px 7px 12px;
+  }
   .site-nav, .header-gh { display:none; }
+  .nav-toggle { display:inline-flex; }
+  .header-dl { padding:7px 13px; font-size:12.5px; }
   .kbd-grid { grid-template-columns:1fr; }
   .demo-header { padding:8px 14px; }
   .demo-footer { padding:8px 14px 10px; }
   .demo-controls { width:100%; justify-content:space-between; }
 }
 @media (max-width:520px) {
-  .hero h1 { max-width:12ch; }
+  .hero h1 { max-width:none; font-size:clamp(31px, 8.6vw, 40px); }
+  .hero-badge { font-size:11.5px; padding:5px 11px 5px 9px; }
   .take-strip { grid-template-columns:repeat(2, minmax(0, 1fr)); }
   .demo-copy { font-size:clamp(21px, 5.8vw, 28px); padding:74px 0 130px; }
   .demo-stage { padding:0 20px; }
@@ -845,12 +995,14 @@ details.faq-item code {
 <body>
 
 <!-- ==================== Header ==================== -->
-<header class="site-header">
-  <div class="container header-inner">
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
     <a href="#top" class="brand" aria-label="Pace home">
-      <svg class="icon icon-mark" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
-      </svg>
+      <span class="brand-mark-wrap" aria-hidden="true">
+        <svg class="icon icon-mark" viewBox="0 0 24 24">
+          <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
+        </svg>
+      </span>
       <span>Pace</span>
     </a>
 
@@ -858,24 +1010,50 @@ details.faq-item code {
       <a href="#voice">Voice</a>
       <a href="#studio">Studio</a>
       <a href="#wireless">Wireless</a>
-      <a href="#shortcuts">Shortcuts</a>
+      <a href="#shortcuts">Controls</a>
       <a href="#faq">FAQ</a>
     </nav>
 
     <div class="header-actions">
-      <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener" class="btn header-gh">GitHub</a>
-      <a href="https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe" class="btn btn-primary btn-sm" style="padding:7px 14px;font-size:12.5px;">Download</a>
+      <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener" class="btn header-gh" aria-label="View Pace on GitHub">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
+        <span>GitHub</span>
+      </a>
+      <a href="https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe" class="btn btn-primary header-dl">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        <span>Download</span>
+      </a>
+      <button type="button" class="nav-toggle" id="navToggle" aria-expanded="false" aria-controls="mobileNav" aria-label="Open menu">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
     </div>
   </div>
+
+  <nav class="mobile-nav" id="mobileNav" aria-label="Mobile sections">
+    <a href="#voice">Voice</a>
+    <a href="#studio">Studio</a>
+    <a href="#wireless">Wireless</a>
+    <a href="#shortcuts">Controls</a>
+    <a href="#faq">FAQ</a>
+    <div class="mobile-nav-sep" aria-hidden="true"></div>
+    <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener">
+      <span>GitHub</span>
+      <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+    </a>
+  </nav>
 </header>
 
 <main id="top">
   <!-- ==================== Hero ==================== -->
   <section class="hero">
     <div class="container">
-      <h1>Speak naturally.<br>The script <em>keeps up.</em></h1>
+      <div class="hero-badge">
+        <span class="hero-badge-dot" aria-hidden="true"></span>
+        <span><strong>v1.0.0</strong> · Free &amp; offline for Windows</span>
+      </div>
+      <h1>Speak naturally.<br>The script <em>keeps&nbsp;up.</em></h1>
       <p class="hero-lead">
-        A free, offline voice-following teleprompter for Windows. It listens locally on your PC, waits when you pause, and never sends your voice anywhere.
+        A free, open-source teleprompter that runs 100% locally on your PC. It listens to your voice, waits when you pause, and never uploads your audio or scripts.
       </p>
       <div class="hero-ctas">
         <a href="https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe" class="btn btn-primary">
@@ -887,15 +1065,12 @@ details.faq-item code {
           View on GitHub
         </a>
       </div>
-      <p class="hero-meta">
-        <span>Windows 10 / 11</span>
-        <span class="sep" aria-hidden="true">·</span>
-        <span>Free &amp; open source</span>
-        <span class="sep" aria-hidden="true">·</span>
-        <span>~77 MB installer</span>
-        <span class="sep" aria-hidden="true">·</span>
-        <span>100% offline</span>
-      </p>
+      <div class="hero-meta" aria-label="Key details">
+        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>Windows 10 / 11 (x64)</span>
+        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>100% offline</span>
+        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>~77 MB installer</span>
+        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>No admin prompt</span>
+      </div>
     </div>
   </section>
 
@@ -913,7 +1088,10 @@ details.faq-item code {
             <span>Pace</span>
           </div>
           <div class="demo-tools">
-            <button type="button" class="demo-ghost" id="simAdlibBtn" aria-pressed="false">Off-script</button>
+            <div class="seg" role="group" aria-label="Preview theme">
+              <button type="button" data-preview-theme-btn="paper" aria-pressed="true">Paper</button>
+              <button type="button" data-preview-theme-btn="cobalt" aria-pressed="false">Cobalt</button>
+            </div>
             <span class="nav-sep" aria-hidden="true"></span>
             <button type="button" class="demo-ghost demo-auto" id="simAutoBtn" aria-pressed="false">
               <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
@@ -940,7 +1118,6 @@ details.faq-item code {
           <div class="demo-status">
             <span class="status-chip" id="demoStatus"><span class="dot" id="demoDot"></span><span id="demoStatusText">Mic off</span></span>
             <span class="mic-level" aria-hidden="true"><span class="mic-level-fill" id="micLevelFill"></span></span>
-            <button type="button" class="reanchor-btn" id="reanchorBtn">Re-anchor</button>
           </div>
 
           <div class="demo-controls">
@@ -1008,23 +1185,22 @@ details.faq-item code {
           <div class="pillar-visual" aria-hidden="true">
             <svg viewBox="0 0 280 96" fill="none">
               <!-- Straight script track -->
-              <line x1="20" y1="62" x2="260" y2="62" stroke="#d8d4ca" stroke-width="2" stroke-dasharray="4 4"/>
-              <!-- Locked segment before ad-lib -->
-              <line x1="20" y1="62" x2="92" y2="62" stroke="#18181b" stroke-width="3" stroke-linecap="round"/>
-              <!-- Ad-lib detour curve -->
-              <path d="M92 62 C112 18, 168 18, 188 62" stroke="#b45309" stroke-width="2.4" stroke-dasharray="5 4" stroke-linecap="round"/>
-              <rect x="114" y="12" width="54" height="17" rx="8.5" fill="rgba(217,119,6,.13)" stroke="rgba(217,119,6,.36)" stroke-width="1"/>
-              <text x="141" y="23.5" text-anchor="middle" font-family="Inter,sans-serif" font-size="8.5" font-weight="600" fill="#b45309">Searching…</text>
-              <!-- Re-anchor snap dot & resumed script line -->
-              <circle cx="188" cy="62" r="7" fill="rgba(217,45,32,.18)"/>
-              <circle cx="188" cy="62" r="3.8" fill="#d92d20"/>
-              <line x1="188" y1="62" x2="256" y2="62" stroke="#d92d20" stroke-width="3" stroke-linecap="round"/>
-              <text x="188" y="83" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="8.5" font-weight="600" fill="#d92d20">RE-ANCHOR</text>
+              <line x1="20" y1="54" x2="260" y2="54" stroke="#d8d4ca" stroke-width="2" stroke-dasharray="4 4"/>
+              <!-- Locked segment -->
+              <line x1="20" y1="54" x2="88" y2="54" stroke="#18181b" stroke-width="3" stroke-linecap="round"/>
+              <!-- Widened search window -->
+              <rect x="88" y="34" width="112" height="40" rx="8" fill="rgba(15,118,110,.08)" stroke="rgba(15,118,110,.32)" stroke-width="1.2" stroke-dasharray="4 3"/>
+              <text x="144" y="25" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="8.5" font-weight="600" fill="#0f766e">SEARCH WINDOW · 100 → 220 WORDS</text>
+              <!-- Resumed match dot -->
+              <circle cx="174" cy="54" r="7" fill="rgba(217,45,32,.18)"/>
+              <circle cx="174" cy="54" r="3.8" fill="#d92d20"/>
+              <line x1="174" y1="54" x2="256" y2="54" stroke="#d92d20" stroke-width="3" stroke-linecap="round"/>
+              <text x="174" y="84" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="8.5" font-weight="600" fill="#d92d20">AUTO MATCH</text>
             </svg>
           </div>
           <span class="pillar-num">02</span>
-          <h3>Recovers when you ad-lib</h3>
-          <p>Go off script anytime, then snap straight back with one-tap <strong>Re-anchor</strong>.</p>
+          <h3>Stays forgiving when you ad-lib</h3>
+          <p>Go off script for a beat—Pace widens its search window automatically, and you can click any word anytime to jump.</p>
         </article>
 
         <article class="pillar">
@@ -1046,7 +1222,7 @@ details.faq-item code {
           </div>
           <span class="pillar-num">03</span>
           <h3>Hands-free commands</h3>
-          <p>Navigate, pause, or edit a line by voice—previewed before changing text.</p>
+          <p>Say “Prompter” to jump to the top, move by line or paragraph, pause, resume, remove or replace a sentence (previewed first), or undo.</p>
         </article>
       </div>
 
@@ -1085,7 +1261,7 @@ details.faq-item code {
                 <rect x="51" y="30" width="2" height="10" rx="1" fill="#d92d20"/>
                 <rect x="54" y="45" width="38" height="4.5" rx="2" fill="#d8d4ca"/>
               </svg>
-              <span>Beside</span>
+              <span>Side</span>
             </div>
             <div class="cam-scheme">
               <svg viewBox="0 0 112 72" fill="none" aria-hidden="true">
@@ -1097,7 +1273,7 @@ details.faq-item code {
                 <rect x="16" y="38" width="2" height="9" rx="1" fill="#d92d20"/>
                 <rect x="26" y="51" width="60" height="4" rx="2" fill="#d8d4ca"/>
               </svg>
-              <span>Top strip</span>
+              <span>Top</span>
             </div>
             <div class="cam-scheme">
               <svg viewBox="0 0 112 72" fill="none" aria-hidden="true">
@@ -1110,7 +1286,7 @@ details.faq-item code {
                 <circle cx="86" cy="48" r="4" fill="rgba(255,255,255,.24)"/>
                 <circle cx="96" cy="44" r="1.8" fill="#d92d20"/>
               </svg>
-              <span>Floating</span>
+              <span>PiP</span>
             </div>
           </div>
           <p class="studio-tile-cap">Switch cameras and mirror the selfie view right beside your script.</p>
@@ -1144,7 +1320,7 @@ details.faq-item code {
         <article class="studio-tile">
           <div class="studio-tile-head">
             <h3>Script library</h3>
-            <span class="studio-tile-tag">Import &amp; export</span>
+            <span class="studio-tile-tag">Import · Export .md</span>
           </div>
           <div class="sheet-list" aria-label="Example saved script library">
             <div class="sheet-item">
@@ -1186,13 +1362,13 @@ details.faq-item code {
             <span class="studio-tile-tag">6 short lines</span>
           </div>
           <div class="cal-visual" aria-label="Example voice calibration progress">
-            <div class="cal-sentence-mock">“The microphone picks up each word clearly.”</div>
+            <div class="cal-sentence-mock">“Welcome to your studio broadcast.”</div>
             <div class="cal-steps" aria-hidden="true">
-              <span class="done"></span><span class="done"></span><span class="done"></span>
               <span class="cur"></span><span></span><span></span>
+              <span></span><span></span><span></span>
             </div>
             <div class="cal-meta">
-              <span>Line 4 of 6</span>
+              <span>Line 1 of 6</span>
               <span style="color:var(--secondary);">100% local</span>
             </div>
           </div>
@@ -1270,7 +1446,7 @@ details.faq-item code {
       </div>
 
       <div class="kbd-grid">
-        <div class="kbd-row"><span>Start / Stop</span><span class="kbd-keys"><kbd>Space</kbd></span></div>
+        <div class="kbd-row"><span>Mic / Auto stop</span><span class="kbd-keys"><kbd>Space</kbd></span></div>
         <div class="kbd-row"><span>Auto-scroll</span><span class="kbd-keys"><kbd>P</kbd></span></div>
         <div class="kbd-row"><span>Line</span><span class="kbd-keys"><kbd>↑</kbd><kbd>↓</kbd></span></div>
         <div class="kbd-row"><span>Script</span><span class="kbd-keys"><kbd>S</kbd></span></div>
@@ -1279,7 +1455,7 @@ details.faq-item code {
       </div>
 
       <details class="keybind-details">
-        <summary>Keybinds &amp; clickers (all 17 actions)</summary>
+        <summary>Keybinds &amp; clickers (all 16 actions)</summary>
         <p class="subtle-note" style="margin-top:6px;">Click an action in Pace to assign a key, presenter clicker, or foot pedal. <kbd>Esc</kbd> cancels.</p>
         <div class="kb-grid-full" id="keybindGrid"></div>
       </details>
@@ -1314,7 +1490,7 @@ details.faq-item code {
 
         <details class="faq-item">
           <summary>What file formats can I import and export?</summary>
-          <p>You can import <code>.docx</code>, <code>.pdf</code>, <code>.md</code>, <code>.srt</code>, and <code>.txt</code> files straight into Pace (or drag and drop them onto the window). You can export your scripts anytime as <code>.md</code> or <code>.txt</code>.</p>
+          <p>You can import <code>.docx</code>, <code>.pdf</code>, <code>.md</code>, <code>.srt</code>, and <code>.txt</code> files straight into Pace (or drag and drop them onto the window). You can export your scripts anytime as Markdown (<code>.md</code>).</p>
         </details>
 
         <details class="faq-item">
@@ -1367,7 +1543,7 @@ details.faq-item code {
       <a href="#voice">Voice</a>
       <a href="#studio">Studio</a>
       <a href="#wireless">Wireless</a>
-      <a href="#shortcuts">Shortcuts</a>
+      <a href="#shortcuts">Controls</a>
       <a href="#faq">FAQ</a>
       <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener">GitHub</a>
     </span>
@@ -1378,30 +1554,65 @@ details.faq-item code {
 (() => {
   'use strict';
 
+  /* 0. Floating Navbar Scroll State, Mobile Drawer & Active Section Spy */
+  const siteHeader = document.getElementById('siteHeader');
+  const navToggle = document.getElementById('navToggle');
+  const mobileNav = document.getElementById('mobileNav');
+  const desktopNavLinks = Array.from(document.querySelectorAll('.site-nav a[href^="#"]'));
+  const mobileNavLinks = Array.from(document.querySelectorAll('.mobile-nav a[href^="#"]'));
+  const allSectionLinks = [...desktopNavLinks, ...mobileNavLinks];
+
+  function updateHeaderScroll() {
+    siteHeader.classList.toggle('scrolled', window.scrollY > 18);
+  }
+  window.addEventListener('scroll', updateHeaderScroll, { passive: true });
+  updateHeaderScroll();
+
+  function setMobileMenu(open) {
+    mobileNav.classList.toggle('open', open);
+    navToggle.setAttribute('aria-expanded', String(open));
+    navToggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  }
+  navToggle.addEventListener('click', () => setMobileMenu(!mobileNav.classList.contains('open')));
+  mobileNav.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => setMobileMenu(false)));
+  document.addEventListener('click', (e) => {
+    if (mobileNav.classList.contains('open') && !siteHeader.contains(e.target)) setMobileMenu(false);
+  });
+
+  const sections = ['voice', 'studio', 'wireless', 'shortcuts', 'faq']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+  if ('IntersectionObserver' in window && sections.length) {
+    const spy = new IntersectionObserver((entries) => {
+      const visible = entries.filter((en) => en.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+      if (!visible.length) return;
+      const activeId = '#' + visible[0].target.id;
+      allSectionLinks.forEach((a) => a.classList.toggle('is-active', a.getAttribute('href') === activeId));
+    }, { rootMargin: '-28% 0px -56% 0px', threshold: [0.1, 0.35, 0.6] });
+    sections.forEach((sec) => spy.observe(sec));
+  }
+
   /* 1. Interactive Pace Window Preview */
   const SAMPLE_SCRIPT = [
     'HOST: Welcome back. Tonight we are using **Pace** — a local teleprompter that moves with your voice.',
     '[PAUSE 2s]',
     'Read naturally. Pause to breathe or glance at your notes. The line waits right where you stopped.',
     '---',
-    'Need to ad-lib? Tap **Off-script** to see how Pace searches, then tap **Re-anchor** to snap right back.'
+    'Try saying “Prompter, top” in the app, or toggle **Paper** and **Cobalt** right in the toolbar above.'
   ];
 
   const demoShell = document.getElementById('demoShell');
   const demoStage = document.getElementById('demoStage');
   const demoCopy = document.getElementById('demoCopy');
-  const demoMarker = document.getElementById('demoMarker');
   const demoBar = document.getElementById('demoBar');
   const demoToast = document.getElementById('demoToast');
   const demoStatus = document.getElementById('demoStatus');
   const demoStatusText = document.getElementById('demoStatusText');
   const demoDot = document.getElementById('demoDot');
-  const reanchorBtn = document.getElementById('reanchorBtn');
   const micLevelFill = document.getElementById('micLevelFill');
   const simVoiceBtn = document.getElementById('simVoiceBtn');
   const simVoiceLabel = document.getElementById('simVoiceLabel');
   const simAutoBtn = document.getElementById('simAutoBtn');
-  const simAdlibBtn = document.getElementById('simAdlibBtn');
   const readAllBtn = document.getElementById('readAllBtn');
   const sizeVal = document.getElementById('sizeVal');
 
@@ -1410,7 +1621,6 @@ details.faq-item code {
   let demoSize = 36;
   let voiceOn = false;
   let autoOn = false;
-  let adlibOn = false;
   let voiceTimer = null;
   let autoRaf = null;
   let autoLast = 0;
@@ -1464,7 +1674,6 @@ details.faq-item code {
             w.textContent = tok;
             w.addEventListener('click', () => {
               currentIdx = idx;
-              if (adlibOn) relockScript();
               updateHighlight(true);
             });
             wordEls.push(w);
@@ -1496,12 +1705,7 @@ details.faq-item code {
   function updateStatusUI() {
     demoStatus.className = 'status-chip';
     demoDot.className = 'dot';
-    reanchorBtn.classList.toggle('show', adlibOn);
-    if (adlibOn) {
-      demoStatus.classList.add('searching');
-      demoDot.classList.add('dot-pulse');
-      demoStatusText.textContent = 'Ad-libbing · Searching…';
-    } else if (voiceOn) {
+    if (voiceOn) {
       demoStatus.classList.add('live');
       demoDot.classList.add('dot-pulse');
       demoStatusText.textContent = 'Listening (preview)';
@@ -1525,11 +1729,6 @@ details.faq-item code {
 
   function stepVoice() {
     if (!voiceOn) return;
-    if (adlibOn) {
-      micLevelFill.style.width = `${30 + Math.round(Math.random() * 52)}%`;
-      voiceTimer = setTimeout(stepVoice, 280);
-      return;
-    }
     if (currentIdx >= wordEls.length - 1) {
       stopVoice();
       showToast('End of script');
@@ -1555,7 +1754,7 @@ details.faq-item code {
     if (!autoLast) autoLast = ts;
     const dt = (ts - autoLast) / 1000;
     autoLast = ts;
-    if (!adlibOn && !demoShell.classList.contains('read-all')) {
+    if (!demoShell.classList.contains('read-all')) {
       demoStage.scrollTop += 44 * dt;
       const maxScroll = Math.max(1, demoStage.scrollHeight - demoStage.clientHeight);
       demoBar.style.width = `${Math.min(100, (demoStage.scrollTop / maxScroll) * 100).toFixed(1)}%`;
@@ -1564,15 +1763,16 @@ details.faq-item code {
     autoRaf = requestAnimationFrame(autoTick);
   }
 
-  function relockScript() {
-    adlibOn = false;
-    simAdlibBtn.setAttribute('aria-pressed', 'false');
-    demoMarker.classList.remove('relock-pulse');
-    void demoMarker.offsetWidth;
-    demoMarker.classList.add('relock-pulse');
-    updateStatusUI();
-    showToast('Back on script');
-  }
+  document.querySelectorAll('[data-preview-theme-btn]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const theme = btn.dataset.previewThemeBtn;
+      demoShell.dataset.previewTheme = theme;
+      document.querySelectorAll('[data-preview-theme-btn]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+      showToast(theme === 'cobalt' ? 'Cobalt Slate' : 'Warm Paper');
+    });
+  });
 
   simVoiceBtn.addEventListener('click', () => {
     if (voiceOn) stopVoice();
@@ -1598,16 +1798,6 @@ details.faq-item code {
       autoRaf = requestAnimationFrame(autoTick);
     }
   });
-  simAdlibBtn.addEventListener('click', () => {
-    if (adlibOn) relockScript();
-    else {
-      adlibOn = true;
-      simAdlibBtn.setAttribute('aria-pressed', 'true');
-      updateStatusUI();
-      showToast('Searching…');
-    }
-  });
-  reanchorBtn.addEventListener('click', relockScript);
 
   readAllBtn.addEventListener('click', () => {
     const next = !demoShell.classList.contains('read-all');
@@ -1635,7 +1825,6 @@ details.faq-item code {
   document.getElementById('sizeUpBtn').addEventListener('click', () => setDemoSize(demoSize + 4));
   document.getElementById('demoResetBtn').addEventListener('click', () => {
     stopVoice(); stopAuto(); currentIdx = 0;
-    if (adlibOn) relockScript();
     updateHighlight(true);
     showToast('Back to top');
   });
@@ -1686,12 +1875,12 @@ details.faq-item code {
   tabRemote.addEventListener('click', () => setQrMode('remote'));
   setQrMode('display');
 
-  /* 3. Remappable Keybinds List (matches Pace Settings) */
+  /* 3. Remappable Keybinds List (matches Pace KEYBIND_LABELS in public/pace.js) */
   const KEYBINDS = [
-    ['Start / Stop', 'Space'], ['Auto-scroll', 'P'], ['Line up', '↑'], ['Line down', '↓'],
+    ['Mic / Auto stop', 'Space'], ['Auto-scroll', 'P'], ['Line up', '↑'], ['Line down', '↓'],
     ['Paragraph up', null], ['Paragraph down', null], ['Back to top', null], ['Read all', 'R'],
     ['Camera preview', 'C'], ['Mirror horizontally', 'H'], ['Flip vertically', 'V'], ['Always on top', 'T'],
-    ['Speed −10 WPM', '['], ['Speed +10 WPM', ']'], ['Script editor', 'S'], ['Focus mode', null], ['Re-anchor', null]
+    ['Speed −10 WPM', '['], ['Speed +10 WPM', ']'], ['Script editor', 'S'], ['Focus mode', null]
   ];
   const keybindGrid = document.getElementById('keybindGrid');
   KEYBINDS.forEach(([label, key]) => {
