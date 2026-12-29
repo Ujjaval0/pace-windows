@@ -8,14 +8,29 @@ const main = document.querySelector('main')
 const area = document.querySelector('#editor textarea')
 const review = $('review')
 
-const demo = `Welcome to your first take.
-Read this sentence at your own pace. The words will move with you.
+const demo = `[SMILE] Welcome to Pace — your first take starts right here.
 
-Take a breath. When you’re ready, keep reading.
+Read these words out loud at your **natural pace**. As you speak, the screen follows your voice automatically.
 
-Try saying “Prompter, up” to go back one line. Then say “Prompter, down” to move forward.
+Try slowing down. [PAUSE 2s] Notice how the prompter waits while you breathe, and never rushes ahead.
 
-Tap Script to paste your own words.`
+Everything runs **completely offline** on your PC. Your voice and scripts never leave your device.
+
+---
+
+Need to jump around? Click **any word** to start there right away, or try a voice command:
+
+Say “Prompter, up” to go back one line. Then say “Prompter, down” to move forward.
+
+Say “Prompter, pause” to take a moment, or “Prompter, restart” to jump back to the top.
+
+---
+
+No mic today? Turn on **Auto** to scroll smoothly on its own. You can also drag in a Word doc, PDF, Markdown, or subtitle file anytime.
+
+[PAUSE 1s] When you’re ready for your own words, click **Script** to write, paste, or save to your library.
+
+Happy recording!`
 
 let script = safeGetStorage('paceScript') || demo
 let scriptVersion = 1

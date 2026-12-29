@@ -3,992 +3,1519 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f6f4ef">
+<meta name="theme-color" content="#f6f3ed">
 <title>Pace — Offline voice-following teleprompter for Windows</title>
-<meta name="description" content="Free, open-source, offline voice-following teleprompter for Windows. Powered by sherpa-onnx Streaming Zipformer. Import DOCX, PDF, Markdown, SRT, and TXT scripts.">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='13' fill='%23fbfaf7' stroke='%2318181b' stroke-opacity='.14' stroke-width='2'/%3E%3Cpath d='M16 26v12M24 19v26M32 14v36M40 22v20M48 26v12' fill='none' stroke='%23d92d20' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="description" content="Free, open-source, offline voice-following teleprompter for Windows. Follows your natural speech locally with sherpa-onnx Streaming Zipformer. Zero cloud, zero accounts.">
+<link rel="canonical" href="https://ujjaval0.github.io/pace-windows/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pace — Offline voice-following teleprompter for Windows">
+<meta property="og:description" content="Free, open-source teleprompter that listens locally on your PC, waits when you pause, and never uploads your audio or scripts.">
+<meta property="og:url" content="https://ujjaval0.github.io/pace-windows/">
+<meta property="og:site_name" content="Pace">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pace — Offline voice-following teleprompter for Windows">
+<meta name="twitter:description" content="Speak naturally. The script keeps up. 100% local, free, and open source for Windows 10/11.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='%23fbfaf6' stroke='%23161618' stroke-opacity='.14' stroke-width='2'/%3E%3Cpath d='M16 26v12M24 19v26M32 14v36M40 22v20M48 26v12' fill='none' stroke='%23d92d20' stroke-width='4.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script>document.documentElement.classList.add('js-ready');</script>
 <style>
-/* Warm Paper design tokens — matched to public/index.html */
+/* =====================================================================
+   Pace Design System — Warm Paper + Cobalt Slate Editorial System
+   ===================================================================== */
 :root {
-  --bg:#f6f4ef;
-  --stage-glow:rgba(217,45,32,.045);
-  --surface:#fbfaf7;
-  --surface-2:#eeebe3;
-  --surface-3:#e2ded4;
-  --border:rgba(24,24,27,.10);
-  --border-strong:rgba(24,24,27,.18);
-  --text:#18181b;
-  --upcoming:#4b4b54;
-  --muted:#666670;
-  --dim:#a8a49c;
-  --accent:#d92d20;
-  --accent-bright:#b42318;
-  --accent-soft:rgba(217,45,32,.08);
-  --accent-ink:#ffffff;
-  --secondary:#0f766e;
-  --secondary-soft:rgba(15,118,110,.09);
-  --danger-bg:rgba(217,45,32,.08);
-  --danger-border:rgba(217,45,32,.28);
-  --danger-text:#b42318;
-  --amber-text:#b45309;
-  --amber-bg:rgba(217,119,6,.11);
-  --amber-border:rgba(217,119,6,.32);
-  --shadow:0 22px 58px rgba(24,24,27,.11),0 2px 8px rgba(24,24,27,.05);
-  --shadow-sm:0 6px 20px rgba(24,24,27,.07);
-  --qr-shadow:0 0 0 1px rgba(24,24,27,.12),0 6px 16px rgba(24,24,27,.06);
-  --font:'Inter','Segoe UI Variable',system-ui,sans-serif;
-  --wordmark:'Bahnschrift','Inter',system-ui,sans-serif;
-  --script-font:'Sitka Display','Georgia',serif;
-  --mono:'Cascadia Mono','Consolas',ui-monospace,monospace;
-  --edge:max(20px,env(safe-area-inset-left),env(safe-area-inset-right),3vw);
-  --eyeline:35%;
+  /* Warm Paper tokens */
+  --bg: #f6f3ed;
+  --surface: #fbfaf6;
+  --surface-2: #ece8df;
+  --surface-3: #e0dbd0;
+  --border: rgba(22, 22, 24, .09);
+  --border-strong: rgba(22, 22, 24, .17);
+  --text: #161618;
+  --upcoming: #47474f;
+  --muted: #666670;
+  --dim: #a6a197;
+  --accent: #d92d20;
+  --accent-bright: #b42318;
+  --accent-soft: rgba(217, 45, 32, .085);
+  --accent-ink: #ffffff;
+  --secondary: #0f766e;
+  --secondary-soft: rgba(15, 118, 110, .095);
+  --amber-text: #a14b06;
+  --amber-bg: rgba(217, 119, 6, .12);
+  --amber-border: rgba(217, 119, 6, .34);
+  --danger-bg: rgba(217, 45, 32, .09);
+  --danger-border: rgba(217, 45, 32, .30);
+  --danger-text: #b42318;
+
+  /* Cobalt Slate dark surface tokens (reused in dark bands + Cobalt preview) */
+  --cobalt-bg: #0c1119;
+  --cobalt-surface: #131a26;
+  --cobalt-surface-2: #1a2433;
+  --cobalt-surface-3: #243145;
+  --cobalt-border: rgba(226, 232, 240, .10);
+  --cobalt-border-strong: rgba(226, 232, 240, .19);
+  --cobalt-text: #f1f5f9;
+  --cobalt-upcoming: #cbd5e1;
+  --cobalt-muted: #94a3b8;
+  --cobalt-dim: #526176;
+  --cobalt-accent: #60a5fa;
+  --cobalt-accent-soft: rgba(96, 165, 250, .13);
+  --cobalt-secondary: #2dd4bf;
+  --cobalt-secondary-soft: rgba(45, 212, 191, .13);
+
+  /* Elevation */
+  --shadow-window: 0 28px 70px rgba(22, 22, 24, .12), 0 6px 18px rgba(22, 22, 24, .05), 0 1px 0 rgba(255, 255, 255, .8) inset;
+  --shadow-card: 0 10px 28px rgba(22, 22, 24, .055), 0 1px 2px rgba(22, 22, 24, .04);
+  --shadow-btn: 0 8px 20px rgba(22, 22, 24, .16), 0 2px 4px rgba(22, 22, 24, .08);
+
+  /* Typography */
+  --font: 'Plus Jakarta Sans', 'Segoe UI Variable', system-ui, -apple-system, sans-serif;
+  --display: 'Plus Jakarta Sans', 'Segoe UI Variable', system-ui, sans-serif;
+  --serif-accent: 'Instrument Serif', Georgia, serif;
+  --script-font: 'Newsreader', Georgia, serif;
+  --mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, monospace;
+
+  /* Layout */
+  --container: 1120px;
+  --edge: max(20px, env(safe-area-inset-left), env(safe-area-inset-right), 3.5vw);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
 }
 
-*, *::before, *::after { box-sizing:border-box; }
-html { scroll-behavior:smooth; scroll-padding-top:76px; }
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
 body {
-  margin:0;
-  font:15px/1.6 var(--font);
-  font-feature-settings:"cv02","cv03","cv04","cv11";
-  -webkit-font-smoothing:antialiased;
-  background:radial-gradient(1100px 520px at 50% -110px, var(--stage-glow), transparent 64%), var(--bg);
-  color:var(--text);
-  overflow-x:hidden;
+  margin: 0;
+  font: 15px/1.6 var(--font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  background: var(--bg);
+  color: var(--text);
+  overflow-x: hidden;
 }
 
 .container {
-  width:min(1060px, calc(100% - var(--edge) * 2));
-  margin:0 auto;
+  width: min(var(--container), calc(100% - var(--edge) * 2));
+  margin: 0 auto;
 }
 
-:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .icon {
-  width:16px; height:16px;
-  fill:none; stroke:currentColor;
-  stroke-linecap:round; stroke-linejoin:round; stroke-width:1.9;
-  flex-shrink:0; display:block;
+  width: 16px; height: 16px;
+  fill: none; stroke: currentColor;
+  stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.85;
+  flex-shrink: 0; display: block;
 }
-.icon-sm { width:14.5px; height:14.5px; }
-.icon-mark { width:22px; height:22px; color:var(--accent); stroke-width:2.5; }
+.icon-sm { width: 14.5px; height: 14.5px; }
+.icon-mark { width: 20px; height: 20px; color: var(--accent); stroke-width: 2.4; }
 
-/* Buttons */
-.btn, button {
-  font-family:var(--font);
-  font-size:13.5px; font-weight:500; letter-spacing:-.005em;
-  color:var(--text);
-  background:var(--surface);
-  border:1px solid var(--border-strong);
-  border-radius:8px;
-  padding:8px 14px;
-  display:inline-flex; align-items:center; justify-content:center; gap:8px;
-  cursor:pointer; text-decoration:none; white-space:nowrap;
-  transition:background .14s ease, color .14s ease, border-color .14s ease, transform .08s ease;
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
 }
-.btn:hover, button:hover:not(:disabled) { background:var(--surface-2); }
-.btn:active, button:active:not(:disabled) { transform:scale(.97); }
-button:disabled { opacity:.42; cursor:not-allowed; }
+
+/* ==================== Reveal Animation ==================== */
+.js-ready [data-reveal] {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity .58s cubic-bezier(.22, 1, .36, 1), transform .58s cubic-bezier(.22, 1, .36, 1);
+}
+.js-ready [data-reveal].in-view {
+  opacity: 1;
+  transform: translateY(0);
+}
+.js-ready [data-reveal][data-delay="1"] { transition-delay: .07s; }
+.js-ready [data-reveal][data-delay="2"] { transition-delay: .14s; }
+.js-ready [data-reveal][data-delay="3"] { transition-delay: .21s; }
+
+/* ==================== Buttons & Controls ==================== */
+.btn, button {
+  font-family: var(--font);
+  font-size: 13.5px; font-weight: 600; letter-spacing: -.005em;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 9px 15px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  cursor: pointer; text-decoration: none; white-space: nowrap;
+  transition: background .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease, transform .1s ease;
+}
+.btn:hover, button:hover:not(:disabled) { background: var(--surface-2); }
+.btn:active, button:active:not(:disabled) { transform: scale(.975); }
+button:disabled { opacity: .42; cursor: not-allowed; }
 
 .btn-primary {
-  background:var(--text); color:var(--bg);
-  border-color:transparent; border-radius:999px;
-  padding:11px 22px; font-size:14px; font-weight:600;
+  background: var(--text);
+  color: var(--surface);
+  border-color: transparent;
+  padding: 11px 20px;
+  font-size: 14px;
+  box-shadow: var(--shadow-btn);
 }
-.btn-primary:hover { background:var(--text); opacity:.87; }
+.btn-primary:hover {
+  background: #2b2b30;
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px rgba(22, 22, 24, .20), 0 3px 6px rgba(22, 22, 24, .10);
+}
 .btn-secondary {
-  background:transparent; color:var(--text);
-  border-color:var(--border-strong); border-radius:999px;
-  padding:11px 20px; font-size:14px; font-weight:500;
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border-strong);
+  padding: 11px 18px;
+  font-size: 14px;
+  font-weight: 500;
 }
-.btn-secondary:hover { background:var(--surface-2); }
-.btn-sm { font-size:12px; padding:5px 10px; border-radius:7px; }
+.btn-secondary:hover { background: var(--surface-2); border-color: rgba(22, 22, 24, .26); }
+
+.btn-sm { font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 7px; }
+
+/* Dark band buttons */
+.band-dark .btn-primary {
+  background: var(--cobalt-text);
+  color: var(--cobalt-bg);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .35);
+}
+.band-dark .btn-primary:hover { background: #ffffff; }
+.band-dark .btn-secondary {
+  background: rgba(255, 255, 255, .04);
+  color: var(--cobalt-text);
+  border-color: var(--cobalt-border-strong);
+}
+.band-dark .btn-secondary:hover { background: rgba(255, 255, 255, .09); }
 
 /* Segmented control */
 .seg {
-  display:inline-flex; align-items:center;
-  padding:2px; background:var(--surface-2);
-  border-radius:8px; gap:1px;
+  display: inline-flex; align-items: center;
+  padding: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  gap: 1px;
 }
 .seg button {
-  border:0; background:transparent; color:var(--muted);
-  font-size:12px; font-weight:500;
-  padding:4px 9px; border-radius:6px; min-height:26px;
+  border: 0; background: transparent; color: var(--muted);
+  font-size: 11.5px; font-weight: 500;
+  padding: 4px 9px; border-radius: 6px; min-height: 24px;
 }
-.seg button:hover { color:var(--text); background:transparent; }
-.seg button[aria-pressed="true"] {
-  background:var(--surface); color:var(--text); font-weight:600;
-  box-shadow:0 1px 3px rgba(0,0,0,.09), 0 0 0 1px var(--border);
+.seg button:hover { color: var(--text); background: transparent; }
+.seg button[aria-pressed="true"], .seg button[aria-selected="true"] {
+  background: var(--surface); color: var(--text); font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .10), 0 0 0 1px var(--border);
 }
 
 kbd {
-  font:600 11px/1.2 var(--mono);
-  color:var(--text);
-  background:var(--surface);
-  border:1px solid var(--border-strong);
-  border-bottom-width:2px;
-  border-radius:5px;
-  padding:2px 6px;
-  display:inline-flex; align-items:center; justify-content:center;
+  font: 500 11px/1.15 var(--mono);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 3px 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .7) inset;
 }
-.mono { font-family:var(--mono); }
-.dot { width:6px; height:6px; border-radius:50%; background:currentColor; flex-shrink:0; }
-.dot-pulse { animation:pace-pulse 1.05s ease-in-out infinite; }
-@keyframes pace-pulse { 0%,100%{opacity:1} 50%{opacity:.32} }
 
-/* ==================== Header (Floating Glass Pill Navbar) ==================== */
+.mono { font-family: var(--mono); }
+.dot { width: 6.5px; height: 6.5px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.dot-pulse { animation: pace-pulse 1.1s ease-in-out infinite; }
+@keyframes pace-pulse { 0%,100% { opacity: 1; } 50% { opacity: .28; } }
+
+/* ==================== Header (Clean Full-Width Editorial Bar) ==================== */
 .site-header {
-  position:sticky; top:0; z-index:50;
-  padding:12px var(--edge) 6px;
-  pointer-events:none;
-  background:linear-gradient(to bottom, rgba(246,244,239,.92) 0%, rgba(246,244,239,.68) 62%, transparent 100%);
-  transition:padding .18s ease;
+  position: sticky; top: 0; z-index: 60;
+  background: rgba(246, 243, 237, .82);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border-bottom: 1px solid transparent;
+  transition: background .18s ease, border-color .18s ease, box-shadow .18s ease;
 }
-.site-header.scrolled { padding-top:8px; }
+.site-header.scrolled {
+  background: rgba(246, 243, 237, .94);
+  border-bottom-color: var(--border);
+  box-shadow: 0 2px 16px rgba(22, 22, 24, .035);
+}
 .header-inner {
-  pointer-events:auto;
-  width:min(1040px, 100%);
-  margin:0 auto;
-  display:grid;
-  grid-template-columns:1fr auto 1fr;
-  align-items:center;
-  gap:16px;
-  min-height:56px;
-  padding:8px 10px 8px 16px;
-  background:rgba(251,250,247,.82);
-  backdrop-filter:blur(16px) saturate(140%);
-  -webkit-backdrop-filter:blur(16px) saturate(140%);
-  border:1px solid var(--border-strong);
-  border-radius:999px;
-  box-shadow:0 4px 20px rgba(24,24,27,.06), 0 1px 2px rgba(24,24,27,.04);
-  transition:background .18s ease, box-shadow .18s ease, border-color .18s ease;
-}
-.site-header.scrolled .header-inner {
-  background:rgba(251,250,247,.94);
-  box-shadow:0 10px 30px rgba(24,24,27,.09), 0 1px 3px rgba(24,24,27,.05);
+  width: min(var(--container), calc(100% - var(--edge) * 2));
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  height: 58px;
 }
 .brand {
-  display:inline-flex; align-items:center; gap:9px;
-  justify-self:start;
-  text-decoration:none; color:var(--text);
-  font:700 19px/1 var(--wordmark);
-  letter-spacing:-.025em; font-variation-settings:"wdth" 96;
-  padding:4px 6px 4px 2px;
-  border-radius:999px;
+  display: inline-flex; align-items: center; gap: 9px;
+  justify-self: start;
+  text-decoration: none; color: var(--text);
+  font: 700 18px/1 var(--display);
+  letter-spacing: -.03em;
 }
 .brand-mark-wrap {
-  width:30px; height:30px;
-  border-radius:9px;
-  background:var(--bg);
-  border:1px solid var(--border-strong);
-  display:inline-flex; align-items:center; justify-content:center;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.7);
+  width: 28px; height: 28px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 1px 2px rgba(22, 22, 24, .05);
 }
-.brand-mark-wrap .icon-mark { width:18px; height:18px; }
+.brand-mark-wrap .icon-mark { width: 17px; height: 17px; }
+
 .site-nav {
-  display:inline-flex; align-items:center; gap:2px;
-  justify-self:center;
-  padding:3px;
-  background:rgba(238,235,227,.72);
-  border:1px solid var(--border);
-  border-radius:999px;
+  display: inline-flex; align-items: center; gap: 4px;
+  justify-self: center;
 }
 .site-nav a {
-  text-decoration:none; color:var(--muted);
-  font-size:13px; font-weight:500;
-  padding:6px 13px; border-radius:999px;
-  transition:color .14s ease, background .14s ease, box-shadow .14s ease;
-  white-space:nowrap;
+  position: relative;
+  text-decoration: none; color: var(--muted);
+  font-size: 13px; font-weight: 500;
+  padding: 6px 11px; border-radius: 7px;
+  transition: color .14s ease, background .14s ease;
+  white-space: nowrap;
 }
-.site-nav a:hover { color:var(--text); }
-.site-nav a.is-active {
-  color:var(--text);
-  font-weight:600;
-  background:var(--surface);
-  box-shadow:0 1px 3px rgba(24,24,27,.08), 0 0 0 1px var(--border);
+.site-nav a:hover { color: var(--text); background: rgba(22, 22, 24, .04); }
+.site-nav a.is-active { color: var(--text); font-weight: 600; }
+.site-nav a.is-active::after {
+  content: "";
+  position: absolute; left: 11px; right: 11px; bottom: 1px;
+  height: 2px; border-radius: 99px;
+  background: var(--accent);
 }
+
 .header-actions {
-  display:flex; align-items:center; gap:6px;
-  justify-self:end;
+  display: flex; align-items: center; gap: 8px;
+  justify-self: end;
 }
 .header-gh {
-  background:transparent; border-color:transparent; color:var(--upcoming);
-  font-size:13px; font-weight:500;
-  padding:7px 11px; border-radius:999px;
-  gap:6px;
+  background: transparent; border-color: transparent; color: var(--upcoming);
+  font-size: 13px; font-weight: 500;
+  padding: 6px 10px;
 }
-.header-gh:hover { color:var(--text); background:var(--surface-2); }
+.header-gh:hover { color: var(--text); background: rgba(22, 22, 24, .045); }
 .header-dl {
-  border-radius:999px;
-  padding:8px 16px;
-  font-size:13px; font-weight:600;
-  box-shadow:0 2px 8px rgba(24,24,27,.14);
-  gap:6px;
+  padding: 7px 14px;
+  font-size: 13px;
+  border-radius: 9px;
+  box-shadow: none;
 }
-.header-dl:hover { transform:translateY(-1px); opacity:.92; }
+.header-dl:hover { transform: none; }
+
 .nav-toggle {
-  display:none;
-  width:36px; height:36px; padding:0;
-  border-radius:999px;
-  background:var(--bg);
-  border:1px solid var(--border-strong);
-  color:var(--text);
+  display: none;
+  width: 34px; height: 34px; padding: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
 }
 .mobile-nav {
-  display:none;
-  pointer-events:auto;
-  width:min(1040px, 100%);
-  margin:8px auto 0;
-  padding:10px;
-  background:rgba(251,250,247,.97);
-  backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
-  border:1px solid var(--border-strong);
-  border-radius:18px;
-  box-shadow:0 14px 36px rgba(24,24,27,.12);
-  flex-direction:column;
-  gap:2px;
+  display: none;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  padding: 10px var(--edge) 16px;
+  flex-direction: column;
+  gap: 2px;
 }
-.mobile-nav.open { display:flex; }
+.mobile-nav.open { display: flex; }
 .mobile-nav a {
-  text-decoration:none; color:var(--text);
-  font-size:14.5px; font-weight:500;
-  padding:10px 12px; border-radius:10px;
-  display:flex; align-items:center; justify-content:space-between;
+  text-decoration: none; color: var(--text);
+  font-size: 14.5px; font-weight: 500;
+  padding: 10px 8px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: space-between;
 }
-.mobile-nav a:hover, .mobile-nav a.is-active { background:var(--surface-2); }
-.mobile-nav-sep { height:1px; background:var(--border); margin:6px 4px; }
+.mobile-nav a:hover, .mobile-nav a.is-active { background: var(--surface-2); }
+.mobile-nav-sep { height: 1px; background: var(--border); margin: 6px 0; }
 
-/* ==================== Hero ==================== */
+/* ==================== Hero (Editorial Magazine Top + Live Preview) ==================== */
 .hero {
-  position:relative;
-  padding:clamp(34px, 5vw, 60px) 0 clamp(26px, 3.6vw, 40px);
-  text-align:center;
+  position: relative;
+  padding: clamp(40px, 5.4vw, 68px) 0 0;
+  text-align: center;
+  overflow: hidden;
 }
 .hero::before {
-  content:"";
-  position:absolute; inset:-84px 0 0;
-  background-image:radial-gradient(rgba(24,24,27,.07) 1px, transparent 1px);
-  background-size:24px 24px;
-  mask-image:radial-gradient(ellipse 68% 68% at 50% 34%, #000 18%, transparent 78%);
-  -webkit-mask-image:radial-gradient(ellipse 68% 68% at 50% 34%, #000 18%, transparent 78%);
-  pointer-events:none;
-  z-index:-1;
+  content: "";
+  position: absolute; inset: -30px 0 80px;
+  background:
+    radial-gradient(780px 340px at 50% 4%, rgba(217, 45, 32, .08), transparent 68%),
+    radial-gradient(520px 260px at 50% 0%, rgba(255, 255, 255, .72), transparent 65%),
+    linear-gradient(to right, rgba(22, 22, 24, .035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 22, 24, .035) 1px, transparent 1px);
+  background-size: auto, auto, 56px 56px, 56px 56px;
+  mask-image: radial-gradient(ellipse 76% 70% at 50% 24%, #000 18%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 76% 70% at 50% 24%, #000 18%, transparent 78%);
+  pointer-events: none;
+  z-index: -1;
 }
-.hero-badge {
-  display:inline-flex; align-items:center; gap:8px;
-  padding:5px 13px 5px 10px;
-  margin:0 auto 20px;
-  background:rgba(251,250,247,.9);
-  border:1px solid var(--border-strong);
-  border-radius:999px;
-  font:500 12.5px/1 var(--font);
-  color:var(--upcoming);
-  box-shadow:0 2px 10px rgba(24,24,27,.05);
-}
-.hero-badge-dot {
-  width:7px; height:7px; border-radius:50%;
-  background:var(--secondary);
-  box-shadow:0 0 0 3px rgba(15,118,110,.16);
-}
-.hero-badge strong { color:var(--text); font-weight:600; }
 .hero h1 {
-  font:700 clamp(40px, 6.4vw, 70px)/1.02 var(--wordmark);
-  font-variation-settings:"wdth" 96;
-  letter-spacing:-.038em;
-  margin:0 auto 18px;
-  max-width:15.5ch;
-  color:var(--text);
+  font: 700 clamp(44px, 5.9vw, 72px)/.99 var(--display);
+  letter-spacing: -.045em;
+  margin: 0 auto 20px;
+  max-width: 16ch;
+  color: var(--text);
 }
 .hero h1 em {
-  font-family:var(--script-font);
-  font-style:italic;
-  font-weight:600;
-  color:var(--accent);
-  letter-spacing:-.015em;
+  position: relative;
+  display: inline-block;
+  padding-left: .04em;
+  font-family: var(--serif-accent);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.13em;
+  letter-spacing: -.012em;
+  color: var(--accent);
+}
+.hero-underline {
+  position: absolute;
+  left: .03em; right: .02em; bottom: -.12em;
+  width: 98%; height: .18em;
+  overflow: visible;
+  pointer-events: none;
+}
+.hero-underline path {
+  stroke: var(--accent);
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  fill: none;
+  opacity: .55;
+  stroke-dasharray: 240;
+  stroke-dashoffset: 240;
+  animation: hero-draw .85s cubic-bezier(.22, 1, .36, 1) .18s forwards;
+}
+@keyframes hero-draw {
+  to { stroke-dashoffset: 0; }
 }
 .hero-lead {
-  margin:0 auto 28px;
-  max-width:52ch;
-  font-size:clamp(16px, 1.38vw, 18px);
-  line-height:1.58;
-  color:var(--upcoming);
-  text-wrap:balance;
+  margin: 0 auto 26px;
+  max-width: 58ch;
+  font-size: clamp(15.5px, 1.25vw, 17px);
+  line-height: 1.56;
+  color: var(--upcoming);
+  text-wrap: balance;
+}
+.hero-lead strong {
+  color: var(--text);
+  font-weight: 600;
 }
 .hero-ctas {
-  display:flex; align-items:center; justify-content:center;
-  flex-wrap:wrap; gap:10px;
+  display: flex; align-items: center; justify-content: center;
+  flex-wrap: wrap; gap: 11px;
 }
 .hero-ctas .btn-primary {
-  box-shadow:0 10px 24px rgba(24,24,27,.16), 0 2px 6px rgba(24,24,27,.08);
-  padding:12px 24px;
+  height: 46px;
+  padding: 0 24px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #252529 0%, #141416 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .14),
+    0 12px 28px rgba(22, 22, 24, .18),
+    0 2px 5px rgba(22, 22, 24, .08);
+  font-size: 14.5px;
 }
-.hero-ctas .btn-primary:hover { transform:translateY(-1px); opacity:.92; }
+.hero-ctas .btn-primary:hover {
+  background: linear-gradient(180deg, #2f2f34 0%, #1a1a1d 100%);
+  transform: translateY(-1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .18),
+    0 16px 34px rgba(22, 22, 24, .22),
+    0 3px 8px rgba(22, 22, 24, .10);
+}
 .hero-ctas .btn-secondary {
-  background:rgba(251,250,247,.82);
-  padding:12px 22px;
+  height: 46px;
+  padding: 0 22px;
+  border-radius: 11px;
+  background: rgba(251, 250, 246, .88);
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 6px rgba(22, 22, 24, .04);
+  font-size: 14.5px;
 }
-.hero-meta {
-  margin:20px 0 0;
-  font:500 12.5px/1.4 var(--font);
-  color:var(--muted);
-  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px;
+.hero-ctas .btn-secondary:hover {
+  background: var(--surface);
+  border-color: rgba(22, 22, 24, .28);
+  transform: translateY(-1px);
 }
-.hero-meta span {
-  display:inline-flex; align-items:center; gap:6px;
-  padding:5px 11px;
-  background:rgba(251,250,247,.72);
-  border:1px solid var(--border);
-  border-radius:999px;
+.band-dark .hero-ctas .btn-primary {
+  background: var(--cobalt-text);
+  color: var(--cobalt-bg);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .35);
 }
-.hero-meta .icon { width:13.5px; height:13.5px; color:var(--secondary); }
+.band-dark .hero-ctas .btn-primary:hover {
+  background: #ffffff;
+  color: var(--cobalt-bg);
+  transform: translateY(-1.5px);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .42);
+}
+.band-dark .hero-ctas .btn-secondary {
+  background: rgba(255, 255, 255, .05);
+  color: var(--cobalt-text);
+  border-color: var(--cobalt-border-strong);
+  box-shadow: none;
+}
+.band-dark .hero-ctas .btn-secondary:hover {
+  background: rgba(255, 255, 255, .11);
+  color: #ffffff;
+  border-color: rgba(226, 232, 240, .32);
+  transform: translateY(-1px);
+}
+.hero-spec-line {
+  margin: 20px 0 0;
+  display: flex; align-items: center; justify-content: center;
+  flex-wrap: wrap; gap: 8px 18px;
+  font: 500 12.5px/1.3 var(--font);
+  color: var(--muted);
+}
+.hero-spec-line > span, .hero-spec-line > a {
+  display: inline-flex; align-items: center; gap: 6px;
+  white-space: nowrap;
+}
+.hero-spec-line .icon {
+  width: 13.5px; height: 13.5px;
+  color: var(--secondary);
+  stroke-width: 1.9;
+}
+.hero-spec-line a {
+  color: var(--upcoming); text-decoration: none;
+  border-bottom: 1px dashed var(--border-strong);
+  padding-bottom: 1px;
+  transition: color .14s ease, border-color .14s ease;
+}
+.hero-spec-line a .icon { color: var(--muted); }
+.hero-spec-line a:hover { color: var(--text); border-bottom-color: var(--text); }
 
 /* ==================== Interactive Pace Window ==================== */
-.preview-section { padding:0 0 clamp(54px, 7vw, 84px); }
+.preview-wrap {
+  margin: clamp(22px, 3vw, 32px) auto 0;
+  padding-bottom: clamp(44px, 6vw, 72px);
+}
 .demo-shell {
-  background:radial-gradient(900px 400px at 50% -18%, var(--stage-glow), transparent 62%), var(--surface);
-  border:1px solid var(--border-strong);
-  border-radius:16px;
-  box-shadow:var(--shadow);
-  overflow:hidden;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-window);
+  overflow: hidden;
+  text-align: left;
+  transition: background .2s ease, border-color .2s ease, box-shadow .2s ease;
 }
-/* Scoped theme preview inside the interactive Pace window (matches Cobalt Slate in app) */
+/* Full Cobalt Slate override inside demo (including amber/danger/seg tokens) */
 .demo-shell[data-preview-theme="cobalt"] {
-  --bg:#0e131b;
-  --stage-glow:rgba(96,165,250,.09);
-  --surface:#151c27;
-  --surface-2:#1d2635;
-  --surface-3:#273347;
-  --border:rgba(226,232,240,.10);
-  --border-strong:rgba(226,232,240,.18);
-  --text:#f1f5f9;
-  --upcoming:#cbd5e1;
-  --muted:#94a3b8;
-  --dim:#475569;
-  --accent:#60a5fa;
-  --accent-ink:#0b1120;
-  --secondary:#2dd4bf;
-  --secondary-soft:rgba(45,212,191,.13);
-  --danger-bg:rgba(248,113,113,.14);
-  --danger-border:rgba(248,113,113,.36);
-  --danger-text:#fca5a5;
-  color:var(--text);
+  --bg: var(--cobalt-bg);
+  --surface: var(--cobalt-surface);
+  --surface-2: var(--cobalt-surface-2);
+  --surface-3: var(--cobalt-surface-3);
+  --border: var(--cobalt-border);
+  --border-strong: var(--cobalt-border-strong);
+  --text: var(--cobalt-text);
+  --upcoming: var(--cobalt-upcoming);
+  --muted: var(--cobalt-muted);
+  --dim: var(--cobalt-dim);
+  --accent: var(--cobalt-accent);
+  --accent-soft: var(--cobalt-accent-soft);
+  --accent-ink: #081120;
+  --secondary: var(--cobalt-secondary);
+  --secondary-soft: var(--cobalt-secondary-soft);
+  --amber-text: #fbbf24;
+  --amber-bg: rgba(251, 191, 36, .14);
+  --amber-border: rgba(251, 191, 36, .36);
+  --danger-bg: rgba(248, 113, 113, .14);
+  --danger-border: rgba(248, 113, 113, .38);
+  --danger-text: #fca5a5;
+  box-shadow: 0 30px 80px rgba(12, 17, 25, .28), 0 8px 20px rgba(12, 17, 25, .14);
+  color: var(--text);
 }
+
 .demo-shell.is-focus .demo-header,
 .demo-shell.is-focus .demo-footer,
-.demo-shell.is-focus .demo-meter { display:none; }
+.demo-shell.is-focus .demo-meter { display: none; }
 .demo-focus-exit {
-  display:none; position:absolute; top:14px; right:14px; z-index:8;
-  font-size:12px; padding:5px 11px; border-radius:999px; box-shadow:var(--shadow-sm);
+  display: none; position: absolute; top: 14px; right: 14px; z-index: 10;
+  font-size: 12px; padding: 5px 12px; border-radius: 999px;
+  box-shadow: var(--shadow-card);
 }
-.demo-shell.is-focus .demo-focus-exit { display:inline-flex; }
+.demo-shell.is-focus .demo-focus-exit { display: inline-flex; }
 
 .demo-header {
-  display:flex; align-items:center; justify-content:space-between;
-  gap:10px; min-height:52px; padding:8px 18px;
-  border-bottom:1px solid var(--border);
-  background:var(--bg);
-  flex-wrap:wrap;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; min-height: 48px; padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  flex-wrap: wrap;
+}
+.demo-left {
+  display: flex; align-items: center; gap: 12px;
 }
 .demo-brand {
-  display:flex; align-items:center; gap:8px;
-  font:700 17px/1 var(--wordmark); letter-spacing:-.02em;
+  display: flex; align-items: center; gap: 7px;
+  font: 700 15.5px/1 var(--display); letter-spacing: -.025em;
+  color: var(--text);
 }
-.demo-tools { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.demo-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .demo-ghost {
-  background:transparent; border-color:transparent; color:var(--upcoming);
-  padding:5px 9px; font-size:12.5px;
+  background: transparent; border-color: transparent; color: var(--upcoming);
+  padding: 5px 9px; font-size: 12px; font-weight: 500; border-radius: 7px;
 }
-.demo-ghost:hover { background:var(--surface-2); color:var(--text); }
-.demo-ghost[aria-pressed="true"] { background:var(--amber-bg); color:var(--amber-text); }
-.demo-auto[aria-pressed="true"] { background:var(--secondary-soft); color:var(--secondary); border-color:transparent; }
+.demo-ghost:hover { background: var(--surface-2); color: var(--text); }
+.demo-auto[aria-pressed="true"] { background: var(--secondary-soft); color: var(--secondary); }
+.demo-adlib {
+  border-color: var(--border-strong); background: var(--surface); color: var(--upcoming);
+  padding: 5px 10px; font-size: 12px; font-weight: 500; border-radius: 7px;
+}
+.demo-adlib:hover { color: var(--text); }
+.demo-adlib.is-searching {
+  background: var(--amber-bg); color: var(--amber-text); border-color: var(--amber-border);
+}
 .demo-mic {
-  border-radius:999px; padding:6px 13px; font-size:12.5px; font-weight:600;
-  background:var(--text); color:var(--bg); border-color:transparent;
+  border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600;
+  background: var(--text); color: var(--bg); border-color: transparent;
 }
-.demo-mic:hover { background:var(--text); opacity:.88; }
+.demo-mic:hover { background: var(--text); opacity: .88; }
 .demo-mic.is-live {
-  background:var(--danger-bg); color:var(--danger-text);
-  border-color:var(--danger-border); opacity:1;
+  background: var(--danger-bg); color: var(--danger-text);
+  border-color: var(--danger-border); opacity: 1;
 }
-.demo-mic.is-live:hover { background:var(--accent); color:var(--accent-ink); border-color:transparent; }
-.nav-sep { width:1px; height:16px; background:var(--border-strong); margin:0 2px; flex-shrink:0; }
+.nav-sep { width: 1px; height: 16px; background: var(--border-strong); margin: 0 2px; flex-shrink: 0; }
 
-.demo-stage-wrap { position:relative; height:clamp(270px, 37vh, 340px); overflow:hidden; background:var(--bg); }
-.demo-toast {
-  position:absolute; top:14px; left:50%;
-  transform:translateX(-50%) translateY(-6px); z-index:6;
-  background:var(--surface); color:var(--text);
-  border:1px solid var(--border-strong); box-shadow:var(--shadow-sm);
-  border-radius:999px; padding:5px 13px; font-size:12px; font-weight:600;
-  opacity:0; pointer-events:none; transition:opacity .18s, transform .18s;
+/* Stage: NO wheel scroll trap by default! Page scrolls smoothly right over it */
+.demo-stage-wrap {
+  position: relative;
+  height: clamp(248px, 34vh, 300px);
+  overflow: hidden;
+  background: var(--bg);
 }
-.demo-toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+.demo-toast {
+  position: absolute; top: 12px; left: 50%;
+  transform: translateX(-50%) translateY(-6px); z-index: 8;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong); box-shadow: var(--shadow-card);
+  border-radius: 999px; padding: 5px 13px; font-size: 11.5px; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s;
+  white-space: nowrap;
+}
+.demo-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 .demo-marker {
-  position:absolute; left:clamp(10px, 2vw, 22px); top:var(--eyeline);
-  width:4px; height:42px; margin-top:-21px; border-radius:999px;
-  background:var(--accent); z-index:4; pointer-events:none;
-  transition:opacity .15s ease;
+  position: absolute; left: clamp(12px, 2vw, 24px); top: 88px;
+  width: 3.5px; height: 38px; margin-top: -19px; border-radius: 999px;
+  background: var(--accent); z-index: 4; pointer-events: none;
+  transition: top .26s cubic-bezier(.22, 1, .36, 1), opacity .16s ease, background .2s ease;
 }
-.demo-shell.read-all .demo-marker { opacity:0; }
+.demo-shell.read-all .demo-marker { opacity: 0; }
+.demo-shell.is-paused .demo-marker { background: var(--amber-text); }
 
 .demo-stage {
-  height:100%; overflow-y:auto;
-  padding:0 clamp(26px, 4.5vw, 56px);
-  mask-image:linear-gradient(to bottom, transparent 0%, #000 12%, #000 79%, transparent 98%);
-  -webkit-mask-image:linear-gradient(to bottom, transparent 0%, #000 12%, #000 79%, transparent 98%);
-  scrollbar-width:thin; scrollbar-color:var(--surface-3) transparent;
+  height: 100%;
+  overflow-y: hidden;
+  padding: 0 clamp(28px, 4.8vw, 60px);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 82%, transparent 100%);
+  transition: background .2s ease;
 }
 .demo-shell.read-all .demo-stage {
-  mask-image:linear-gradient(to bottom, transparent 0%, #000 3%, #000 97%, transparent 100%);
-  -webkit-mask-image:linear-gradient(to bottom, transparent 0%, #000 3%, #000 97%, transparent 100%);
+  overflow-y: auto;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 4%, #000 96%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 4%, #000 96%, transparent 100%);
 }
 .demo-copy {
-  max-width:var(--demo-col, 100%); margin:0 auto;
-  font:600 var(--demo-size, 36px)/1.38 var(--script-font);
-  letter-spacing:-.015em;
-  padding:92px 0 160px;
-  transition:max-width .18s ease, font-size .12s ease;
+  max-width: var(--demo-col, 100%);
+  margin: 0 auto;
+  font: 500 var(--demo-size, 32px)/1.42 var(--script-font);
+  letter-spacing: -.012em;
+  padding: 58px 0 180px;
+  transition: max-width .2s ease, font-size .12s ease;
 }
-.demo-shell.read-all .demo-copy { padding:24px 0 42px; }
-.demo-copy p { margin:0 0 .7em; }
-.demo-copy .w { color:var(--upcoming); cursor:pointer; transition:color .08s; }
-.demo-copy .w:hover { color:var(--text); text-decoration:underline; text-decoration-color:var(--border-strong); text-underline-offset:5px; }
-.demo-copy .w.past { color:var(--dim); }
-.demo-copy .w.curline { color:var(--text); }
-.demo-copy .w.now { color:var(--accent); }
-.demo-copy .w.emph { font-weight:800; color:var(--accent); }
-.demo-copy .w.emph.past { color:var(--dim); opacity:.85; }
+.demo-shell.read-all .demo-copy { padding: 24px 0 42px; }
+.demo-copy p { margin: 0 0 .72em; }
+.demo-copy .w { color: var(--upcoming); cursor: pointer; transition: color .1s; border-radius: 3px; }
+.demo-copy .w:hover { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 5px; }
+.demo-copy .w.past { color: var(--dim); }
+.demo-copy .w.curline { color: var(--text); }
+.demo-copy .w.now { color: var(--accent); }
+.demo-copy .w.emph { font-weight: 600; color: var(--accent); }
+.demo-copy .w.emph.past { color: var(--dim); }
 .demo-shell.read-all .demo-copy .w,
 .demo-shell.read-all .demo-copy .w.past,
-.demo-shell.read-all .demo-copy .w.curline { color:var(--text); }
-.demo-shell.read-all .demo-copy .w.emph { color:var(--accent); }
+.demo-shell.read-all .demo-copy .w.curline { color: var(--text); }
+.demo-shell.read-all .demo-copy .w.emph { color: var(--accent); }
+
 .demo-copy .cue {
-  display:inline-flex; align-items:center; vertical-align:middle;
-  font:600 .34em/1.25 var(--font); letter-spacing:.04em; text-transform:uppercase;
-  color:var(--muted); background:var(--surface-2);
-  border:1px solid var(--border-strong);
-  padding:3px 9px; border-radius:999px; margin:0 .18em;
+  display: inline-flex; align-items: center; gap: 5px; vertical-align: middle;
+  font: 600 .33em/1.2 var(--mono); letter-spacing: .04em; text-transform: uppercase;
+  color: var(--muted); background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  padding: 3px 9px; border-radius: 999px; margin: 0 .22em;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.demo-copy .cue.is-waiting {
+  color: var(--amber-text);
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
 }
 .demo-copy .speaker {
-  display:inline-flex; align-items:center; vertical-align:middle;
-  font:700 .34em/1.25 var(--font); letter-spacing:.06em; text-transform:uppercase;
-  color:var(--secondary); background:var(--secondary-soft);
-  padding:3px 8px; border-radius:6px; margin-right:.3em;
+  display: inline-flex; align-items: center; vertical-align: middle;
+  font: 600 .33em/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+  color: var(--secondary); background: var(--secondary-soft);
+  padding: 3px 8px; border-radius: 5px; margin-right: .32em;
 }
-.demo-copy .script-divider { border:0; height:1px; background:var(--border-strong); margin:.55em 0; }
+.demo-copy .script-divider { border: 0; height: 1px; background: var(--border-strong); margin: .6em 0; }
 
-.demo-meter { height:2px; background:var(--border); overflow:hidden; }
-.demo-bar { height:100%; width:0%; background:linear-gradient(90deg, var(--accent), var(--secondary)); transition:width .12s ease-out; }
+.demo-meter { height: 2px; background: var(--border); overflow: hidden; }
+.demo-bar {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, var(--accent), var(--secondary));
+  transition: width .16s ease-out;
+}
 
 .demo-footer {
-  display:flex; align-items:center; justify-content:space-between;
-  gap:8px; min-height:48px; padding:7px 18px 9px;
-  border-top:1px solid var(--border);
-  background:var(--bg);
-  flex-wrap:wrap;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; min-height: 44px; padding: 6px 16px 8px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  flex-wrap: wrap;
 }
-.demo-status { display:flex; align-items:center; gap:9px; font-size:12px; color:var(--muted); flex-wrap:wrap; }
-.status-chip { display:inline-flex; align-items:center; gap:6px; font-weight:600; color:var(--muted); }
-.status-chip.live { color:var(--accent); }
-.status-chip.auto { color:var(--secondary); }
-.mic-level { width:48px; height:4px; border-radius:999px; background:var(--surface-3); overflow:hidden; }
-.mic-level-fill { height:100%; width:0%; background:linear-gradient(90deg, var(--accent), var(--secondary)); transition:width .08s; }
-.demo-controls { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-.stepper { display:inline-flex; align-items:center; gap:2px; }
-.stepper-val { font:500 11.5px/1 var(--mono); min-width:24px; text-align:center; color:var(--muted); }
-.demo-hint { margin:12px 0 0; text-align:center; font-size:12.5px; color:var(--muted); }
+.demo-status { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.status-chip { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--muted); }
+.status-chip.live { color: var(--accent); }
+.status-chip.paused { color: var(--amber-text); }
+.status-chip.auto { color: var(--secondary); }
 
-/* ==================== Editorial Section Grammar ==================== */
+.wave-mini {
+  display: inline-flex; align-items: center; gap: 2px; height: 14px;
+}
+.wave-mini i {
+  width: 2.5px; height: 4px; border-radius: 99px;
+  background: var(--dim); display: block;
+  transition: height .12s ease, background .15s ease;
+}
+.demo-shell.is-listening .wave-mini i { background: var(--accent); }
+.demo-shell.is-paused .wave-mini i { background: var(--amber-text); height: 3px !important; }
+
+.demo-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.stepper { display: inline-flex; align-items: center; gap: 2px; }
+.stepper-val { font: 500 11.5px/1 var(--mono); min-width: 24px; text-align: center; color: var(--muted); }
+
+.demo-caption {
+  margin: 12px auto 0;
+  max-width: 68ch;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* ==================== Why Pace Strip (3-way crisp comparison) ==================== */
+.compare-band {
+  padding: 28px 0 clamp(50px, 6vw, 72px);
+  border-top: 1px solid var(--border);
+}
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.compare-col {
+  padding: 22px 24px;
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.compare-col:last-child { border-right: 0; }
+.compare-col.is-pace {
+  background: linear-gradient(180deg, rgba(217, 45, 32, .035), transparent 55%), var(--surface);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.compare-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.compare-head h3 {
+  font: 700 15px/1.2 var(--display);
+  letter-spacing: -.015em; margin: 0;
+}
+.compare-badge {
+  font: 600 10.5px/1 var(--mono);
+  text-transform: uppercase; letter-spacing: .05em;
+  color: var(--accent); background: var(--accent-soft);
+  padding: 4px 7px; border-radius: 5px;
+}
+.compare-list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 8px;
+  font-size: 13.5px; color: var(--upcoming);
+}
+.compare-list li {
+  display: flex; align-items: flex-start; gap: 8px;
+  line-height: 1.42;
+}
+.compare-list .mark {
+  flex-shrink: 0; font: 700 12px/1.55 var(--mono);
+  color: var(--dim);
+}
+.compare-col.is-pace .compare-list .mark { color: var(--secondary); }
+.compare-col.is-pace .compare-list li { color: var(--text); font-weight: 500; }
+
+/* ==================== Shared Section Grammar ==================== */
 .section {
-  padding:clamp(56px, 7.5vw, 88px) 0;
-  border-top:1px solid var(--border);
+  padding: clamp(64px, 8vw, 96px) 0;
+  border-top: 1px solid var(--border);
 }
 .section-head {
-  max-width:56ch;
-  margin-bottom:clamp(28px, 3.8vw, 42px);
+  max-width: 58ch;
+  margin-bottom: clamp(32px, 4.4vw, 48px);
 }
 .eyebrow {
-  font:600 11px/1 var(--mono);
-  text-transform:uppercase; letter-spacing:.08em;
-  color:var(--muted); margin:0 0 12px;
+  font: 600 11px/1 var(--mono);
+  text-transform: uppercase; letter-spacing: .09em;
+  color: var(--accent);
+  margin: 0 0 12px;
 }
 .section h2 {
-  font:700 clamp(27px, 3.4vw, 38px)/1.1 var(--wordmark);
-  font-variation-settings:"wdth" 96;
-  letter-spacing:-.028em; margin:0 0 10px;
+  font: 700 clamp(28px, 3.6vw, 42px)/1.08 var(--display);
+  letter-spacing: -.035em;
+  margin: 0 0 12px;
 }
-.section-sub { margin:0; color:var(--upcoming); font-size:15.5px; line-height:1.58; }
-
-/* Open 3-column typographic pillars with crisp editorial SVG visuals */
-.pillars {
-  display:grid;
-  grid-template-columns:repeat(3, minmax(0, 1fr));
-  gap:24px;
+.section h2 em {
+  font-family: var(--serif-accent);
+  font-style: italic; font-weight: 400; font-size: 1.1em;
 }
-.pillar {
-  display:flex;
-  flex-direction:column;
-  border-top:1px solid var(--border-strong);
-  padding-top:16px;
-  min-width:0;
-}
-.pillar-visual {
-  height:124px;
-  background:var(--surface);
-  border:1px solid var(--border);
-  border-radius:12px;
-  margin-bottom:16px;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  padding:14px;
-  overflow:hidden;
-}
-.pillar-visual svg { width:100%; height:100%; display:block; }
-.pillar-num {
-  font:600 11px/1 var(--mono);
-  color:var(--accent);
-  margin:0 0 8px;
-  display:block;
-}
-.pillar h3 {
-  font:700 16.5px/1.25 var(--font);
-  letter-spacing:-.015em;
-  margin:0 0 6px;
-}
-.pillar p {
-  margin:0;
-  color:var(--upcoming);
-  font-size:13.8px;
-  line-height:1.5;
+.section-sub {
+  margin: 0; color: var(--upcoming);
+  font-size: 15.5px; line-height: 1.58;
 }
 
-.model-line {
-  margin-top:28px;
-  padding:14px 0;
-  border-top:1px solid var(--border);
-  border-bottom:1px solid var(--border);
-  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
-  gap:8px 20px;
-  font-size:13.5px; color:var(--upcoming);
+/* Cobalt Slate Dark Band */
+.band-dark {
+  background:
+    radial-gradient(880px 420px at 85% 10%, rgba(96, 165, 250, .10), transparent 68%),
+    radial-gradient(640px 360px at 10% 90%, rgba(45, 212, 191, .07), transparent 70%),
+    var(--cobalt-bg);
+  color: var(--cobalt-text);
+  border-top: 1px solid rgba(255, 255, 255, .07);
 }
-.model-line strong { color:var(--text); font-weight:600; }
-.model-name {
-  font:500 12.5px/1.3 var(--mono);
-  color:var(--text);
+.band-dark .eyebrow { color: var(--cobalt-accent); }
+.band-dark .section-sub { color: var(--cobalt-muted); }
+
+/* ==================== Voice Section (Editorial Rows, No Wireframe Boxes) ==================== */
+.voice-rows {
+  display: flex; flex-direction: column;
+  border-top: 1px solid var(--border-strong);
+}
+.voice-row {
+  display: grid;
+  grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+  gap: 28px 56px;
+  align-items: center;
+  padding: clamp(28px, 3.8vw, 42px) 0;
+  border-bottom: 1px solid var(--border);
+}
+.voice-row-copy { display: flex; flex-direction: column; gap: 10px; }
+.voice-num {
+  font: 600 11.5px/1 var(--mono);
+  color: var(--accent);
+}
+.voice-row h3 {
+  font: 700 clamp(20px, 2.2vw, 24px)/1.2 var(--display);
+  letter-spacing: -.025em; margin: 0;
+}
+.voice-row p {
+  margin: 0; color: var(--upcoming); font-size: 14.8px; line-height: 1.58; max-width: 44ch;
+}
+.voice-art {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  padding: 22px 24px;
+  box-shadow: var(--shadow-card);
+  min-width: 0;
 }
 
-/* ==================== Studio Visual Grid (low text, high clarity) ==================== */
-.studio-bento {
-  display:grid;
-  grid-template-columns:repeat(2, minmax(0, 1fr));
-  gap:18px;
+/* Art 01: Local signal monitor */
+.local-card {
+  display: flex; flex-direction: column; gap: 16px;
 }
-.studio-tile {
-  background:var(--surface);
-  border:1px solid var(--border);
-  border-radius:16px;
-  padding:20px;
-  display:flex;
-  flex-direction:column;
-  gap:14px;
-  min-width:0;
+.local-top {
+  display: flex; align-items: center; justify-content: space-between;
+  font: 600 11px/1 var(--mono); color: var(--muted);
 }
-.studio-tile-head {
-  display:flex;
-  align-items:baseline;
-  justify-content:space-between;
-  gap:10px;
+.local-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--secondary); background: var(--secondary-soft);
+  padding: 4px 9px; border-radius: 999px;
 }
-.studio-tile h3 {
-  font:700 16px/1.25 var(--font);
-  letter-spacing:-.015em;
-  margin:0;
+.local-bars {
+  display: flex; align-items: center; justify-content: space-between; gap: 5px; height: 48px;
+  padding: 0 4px;
 }
-.studio-tile-tag {
-  font:500 11px/1 var(--mono);
-  color:var(--muted);
-  white-space:nowrap;
+.local-bars i {
+  width: 4.5px; flex: 0 0 4.5px; border-radius: 99px; background: var(--surface-3); display: block;
+  animation: local-wave 1.8s ease-in-out infinite;
 }
-.studio-tile-cap {
-  margin:auto 0 0;
-  font-size:13.5px;
-  line-height:1.48;
-  color:var(--upcoming);
+.local-bars i.hot { background: var(--accent); }
+.local-bars i:nth-child(2n) { animation-delay: .18s; }
+.local-bars i:nth-child(3n) { animation-delay: .36s; }
+.local-bars i:nth-child(4n) { animation-delay: .52s; }
+@keyframes local-wave {
+  0%, 100% { transform: scaleY(.72); }
+  50% { transform: scaleY(1.06); }
+}
+.local-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-top: 12px; border-top: 1px solid var(--border);
+  font: 500 11.5px/1.2 var(--mono); color: var(--muted);
+}
+.local-foot strong { color: var(--text); }
+
+/* Art 02: Ad-lib search window visual */
+.track-card { display: flex; flex-direction: column; gap: 14px; }
+.track-label-row {
+  display: flex; justify-content: space-between;
+  font: 600 11px/1 var(--mono); color: var(--muted);
+}
+.track-line {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  font: 500 18px/1.4 var(--script-font);
+  padding: 12px 14px; border-radius: 10px;
+  background: var(--bg); border: 1px solid var(--border);
+}
+.track-line .t-past { color: var(--dim); }
+.track-line .t-win {
+  padding: 1px 6px; border-radius: 6px;
+  background: var(--secondary-soft);
+  border: 1px dashed rgba(15, 118, 110, .4);
+  color: var(--secondary);
+}
+.track-line .t-lock {
+  padding: 1px 6px; border-radius: 6px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600;
+}
+.track-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font: 500 11.5px/1.2 var(--mono); color: var(--muted);
 }
 
-/* Studio Visual 1: 3-mode geometric camera framing schematic */
-.cam-triad {
-  display:grid;
-  grid-template-columns:repeat(3, minmax(0, 1fr));
-  gap:10px;
-  background:var(--bg);
-  border:1px solid var(--border);
-  border-radius:12px;
-  padding:14px 12px 11px;
+/* Art 03: Command palette visual */
+.cmd-card { display: flex; flex-direction: column; gap: 12px; }
+.cmd-heard {
+  display: flex; align-items: center; gap: 9px;
+  padding: 9px 12px; border-radius: 9px;
+  background: var(--text); color: var(--bg);
+  font: 500 13px/1.2 var(--mono);
 }
-.cam-scheme {
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  gap:7px;
+.cmd-heard .cmd-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+.cmd-list {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
 }
-.cam-scheme svg {
-  width:100%;
-  height:auto;
-  max-width:116px;
-  display:block;
+.cmd-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 11px; border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--border);
+  font-size: 12.5px;
 }
-.cam-scheme span {
-  font:600 11px/1 var(--font);
-  color:var(--muted);
+.cmd-item code { font: 600 11.5px/1 var(--mono); color: var(--text); }
+.cmd-item span { font-size: 11px; color: var(--muted); }
+.cmd-item.is-hi { border-color: var(--accent); background: var(--accent-soft); }
+.cmd-item.is-hi code { color: var(--accent); }
+
+.model-strip {
+  margin-top: 26px;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 20px;
+  font-size: 13px; color: var(--upcoming);
+}
+.model-strip strong { color: var(--text); }
+.model-strip code {
+  font: 500 12px/1.2 var(--mono); color: var(--text);
+  background: var(--surface-2); padding: 4px 9px; border-radius: 6px;
 }
 
-/* Studio Visual 2: Practice Take rhythm & summary */
-.take-visual {
-  background:var(--bg);
-  border:1px solid var(--border);
-  border-radius:12px;
-  padding:14px 15px;
-  display:flex;
-  flex-direction:column;
-  gap:12px;
+/* ==================== Studio Section (Asymmetric 12-Col Bento) ==================== */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 18px;
 }
+.bento-tile {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 22px;
+  display: flex; flex-direction: column; gap: 16px;
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+.span-7 { grid-column: span 7; }
+.span-5 { grid-column: span 5; }
+.bento-head h3 {
+  font: 700 17px/1.2 var(--display); letter-spacing: -.02em; margin: 0 0 3px;
+}
+.bento-head p {
+  margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45;
+}
+.bento-head p code { font: 500 11.5px/1 var(--mono); color: var(--text); }
+
+.bento-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+}
+.bento-head > div:first-child { min-width: 0; }
+.bento-head--stack { flex-wrap: wrap; }
+.bento-tag {
+  font: 500 11px/1 var(--mono); color: var(--muted);
+  background: var(--surface-2); padding: 5px 8px; border-radius: 6px;
+  white-space: nowrap; flex-shrink: 0; margin-top: 2px;
+}
+
+/* Interactive Camera Stage */
+.cam-stage {
+  position: relative;
+  background: #141923;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 12px;
+  height: 220px;
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+  overflow: hidden;
+  transition: all .22s ease;
+}
+.cam-stage[data-layout="side"] { grid-template-columns: 1fr 1.15fr; grid-template-rows: 1fr; }
+.cam-stage[data-layout="top"] { grid-template-columns: 1fr; grid-template-rows: 100px 1fr; }
+.cam-stage[data-layout="pip"] { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+
+.cam-feed {
+  position: relative;
+  background:
+    radial-gradient(120px 120px at 50% 40%, rgba(96, 165, 250, .24), transparent 72%),
+    linear-gradient(145deg, #273244, #151c27);
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex; align-items: flex-end; justify-content: center;
+  transition: all .22s ease;
+}
+.cam-stage[data-layout="pip"] .cam-feed {
+  position: absolute; right: 16px; bottom: 16px;
+  width: 142px; height: 92px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .48);
+  z-index: 3;
+}
+.cam-stage[data-layout="top"] .cam-feed {
+  width: 190px; justify-self: center;
+}
+.cam-rec {
+  position: absolute; top: 8px; left: 9px;
+  display: inline-flex; align-items: center; gap: 5px;
+  font: 600 9.5px/1 var(--mono); letter-spacing: .04em;
+  color: #fff; background: rgba(0, 0, 0, .48);
+  padding: 4px 7px; border-radius: 999px;
+}
+.cam-rec i { width: 5.5px; height: 5.5px; border-radius: 50%; background: #ef4444; animation: pace-pulse 1.2s ease-in-out infinite; }
+.cam-mirror-badge {
+  position: absolute; top: 8px; right: 9px;
+  font: 500 9.5px/1 var(--mono); color: rgba(255, 255, 255, .72);
+  background: rgba(0, 0, 0, .42); padding: 4px 6px; border-radius: 5px;
+}
+.cam-silhouette {
+  width: 78%; max-width: 130px; height: 84%;
+  transition: transform .22s ease;
+}
+.cam-feed.is-mirrored .cam-silhouette { transform: scaleX(-1); }
+
+.cam-script {
+  background: rgba(246, 243, 237, .96);
+  color: #161618;
+  border-radius: 10px;
+  padding: 16px 18px;
+  display: flex; flex-direction: column; justify-content: center; gap: 8px;
+  position: relative;
+  font: 500 15.5px/1.38 var(--script-font);
+}
+.cam-script .eyebar {
+  position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
+  width: 3px; height: 28px; border-radius: 99px; background: var(--accent);
+}
+.cam-script .dim { color: #a6a197; font-size: 13.5px; }
+.cam-script .now { color: var(--accent); font-weight: 600; }
+.cam-controls-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+
+/* Practice Takes */
+.take-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 14px;
+  flex: 1;
+}
+.take-legend {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  font: 500 11px/1 var(--font); color: var(--muted);
+}
+.take-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.take-legend i { width: 8px; height: 8px; border-radius: 2px; display: block; }
 .take-bars {
-  height:42px;
-  display:flex;
-  align-items:flex-end;
-  gap:3px;
+  height: 76px;
+  display: flex; align-items: flex-end; gap: 4px;
 }
 .take-bars i {
-  flex:1;
-  background:var(--surface-3);
-  border-radius:2px 2px 1px 1px;
-  display:block;
+  flex: 1; border-radius: 3px 3px 1px 1px;
+  background: var(--surface-3); display: block;
+  transition: transform .15s ease, opacity .15s ease;
 }
-.take-bars i.hi { background:var(--secondary); opacity:.85; }
-.take-bars i.warn { background:var(--accent); opacity:.82; }
-.take-strip {
-  display:grid;
-  grid-template-columns:repeat(4, minmax(0, 1fr));
-  gap:8px;
+.take-bars i:hover { transform: scaleY(1.06); }
+.take-bars i.hi { background: var(--secondary); opacity: .88; }
+.take-bars i.warn { background: var(--accent); opacity: .88; }
+.take-stats {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px; padding-top: 12px; border-top: 1px solid var(--border);
 }
-.take-metric strong {
-  font:700 17px/1.15 var(--wordmark);
-  display:block;
-  font-variant-numeric:tabular-nums;
-  color:var(--text);
+.take-stats strong {
+  display: block; font: 700 18px/1.1 var(--display);
+  font-variant-numeric: tabular-nums; letter-spacing: -.02em;
 }
-.take-metric span {
-  font-size:11px;
-  color:var(--muted);
+.take-stats span { font-size: 11px; color: var(--muted); }
+
+/* Script Library */
+.lib-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px 14px;
+}
+.lib-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 11px 0; border-bottom: 1px solid var(--border);
+}
+.lib-row:last-child { border-bottom: 0; }
+.lib-row-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.lib-file-icon {
+  width: 30px; height: 30px; border-radius: 7px;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 600 9.5px/1 var(--mono); color: var(--muted); flex-shrink: 0;
+}
+.lib-title { font: 600 13.5px/1.25 var(--font); color: var(--text); }
+.lib-meta { font: 400 11px/1.3 var(--mono); color: var(--muted); margin-top: 2px; }
+.lib-folder {
+  font: 600 10.5px/1 var(--font); color: var(--secondary);
+  background: var(--secondary-soft); padding: 4px 9px; border-radius: 999px; white-space: nowrap;
+}
+.drop-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .42);
+  font-size: 12px; color: var(--muted);
+}
+.fmt-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.fmt-pill {
+  font: 500 10.5px/1 var(--mono); color: var(--text);
+  background: var(--surface); border: 1px solid var(--border-strong);
+  padding: 4px 7px; border-radius: 5px;
 }
 
-/* Studio Visual 3: Script Library sheet */
-.sheet-list {
-  background:var(--bg);
-  border:1px solid var(--border);
-  border-radius:12px;
-  padding:4px 14px;
-  display:flex; flex-direction:column;
+/* Interactive Voice Calibration */
+.cal-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+  display: flex; flex-direction: column; gap: 14px;
 }
-.sheet-item {
-  display:flex; align-items:center; justify-content:space-between; gap:10px;
-  padding:10px 0;
-  border-bottom:1px solid var(--border);
+.cal-quote {
+  font: 500 18px/1.35 var(--script-font);
+  color: var(--text);
+  padding-left: 12px;
+  border-left: 3px solid var(--accent);
+  min-height: 48px;
+  display: flex; align-items: center;
 }
-.sheet-item:last-child { border-bottom:0; }
-.sheet-item-title {
-  font:600 13.5px/1.3 var(--font);
-  color:var(--text);
+.cal-progress {
+  display: flex; gap: 5px;
 }
-.sheet-item-meta {
-  font:500 11px/1.3 var(--mono);
-  color:var(--muted);
-  margin-top:2px;
+.cal-progress span {
+  flex: 1; height: 5px; border-radius: 99px;
+  background: var(--surface-3); transition: background .2s ease;
 }
-.sheet-folder {
-  font:600 10.5px/1 var(--font);
-  color:var(--secondary);
-  background:var(--secondary-soft);
-  padding:4px 8px;
-  border-radius:999px;
-  white-space:nowrap;
+.cal-progress span.done { background: var(--secondary); }
+.cal-progress span.cur { background: var(--accent); }
+.cal-bottom {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
 }
-.format-row {
-  display:flex; flex-wrap:wrap; gap:6px;
-}
-.fmt-tag {
-  font:500 11px/1 var(--mono);
-  color:var(--text);
-  background:var(--surface-2);
-  border:1px solid var(--border);
-  padding:4px 8px;
-  border-radius:5px;
-}
+.cal-count { font: 500 11.5px/1 var(--mono); color: var(--muted); }
 
-/* Studio Visual 4: 6-line Voice Calibration strip */
-.cal-visual {
-  background:var(--bg);
-  border:1px solid var(--border);
-  border-radius:12px;
-  padding:18px 16px;
-  display:flex;
-  flex-direction:column;
-  justify-content:center;
-  flex:1;
-  gap:15px;
+/* ==================== Wireless Section (Full-Bleed Cobalt Slate Dark Band) ==================== */
+.wireless-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 36px;
+  align-items: center;
 }
-.cal-sentence-mock {
-  font:600 17px/1.35 var(--script-font);
-  color:var(--text);
-  padding-left:10px;
-  border-left:3px solid var(--accent);
+.pairing-card {
+  background: var(--cobalt-surface);
+  border: 1px solid var(--cobalt-border-strong);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .32);
 }
-.cal-steps {
-  display:flex;
-  align-items:center;
-  gap:6px;
+.pairing-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px;
 }
-.cal-steps span {
-  flex:1;
-  height:5px;
-  border-radius:999px;
-  background:var(--surface-3);
+.pairing-top strong { font: 700 17px/1 var(--display); color: var(--cobalt-text); }
+.pill-mint {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 600 11px/1 var(--mono);
+  padding: 5px 10px; border-radius: 999px;
+  background: var(--cobalt-secondary-soft); color: var(--cobalt-secondary);
 }
-.cal-steps span.done { background:var(--secondary); }
-.cal-steps span.cur { background:var(--accent); }
-.cal-meta {
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  font:500 11.5px/1 var(--mono);
-  color:var(--muted);
-}
-
-/* ==================== Wireless ==================== */
-.wireless-grid { display:grid; grid-template-columns:1.05fr .95fr; gap:28px; align-items:center; }
-.pairing-mock {
-  background:var(--surface); border:1px solid var(--border-strong);
-  border-radius:16px; padding:22px; box-shadow:var(--shadow-sm); min-width:0;
-}
-.pairing-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
 .pairing-tabs {
-  display:grid; grid-template-columns:1fr 1fr; gap:3px;
-  padding:3px; background:var(--surface-2);
-  border:1px solid var(--border); border-radius:10px; margin-bottom:14px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+  padding: 3px; background: var(--cobalt-surface-2);
+  border: 1px solid var(--cobalt-border); border-radius: 10px;
+  margin-bottom: 16px;
 }
 .pairing-tabs button {
-  border:0; background:transparent; color:var(--muted);
-  border-radius:7px; font-weight:600; padding:6px 8px; font-size:13px;
+  border: 0; background: transparent; color: var(--cobalt-muted);
+  border-radius: 7px; font-weight: 600; padding: 7px 10px; font-size: 13px;
 }
+.pairing-tabs button:hover { color: var(--cobalt-text); background: transparent; }
 .pairing-tabs button[aria-selected="true"] {
-  background:var(--surface); color:var(--text);
-  box-shadow:0 1px 3px rgba(0,0,0,.09), 0 0 0 1px var(--border);
+  background: var(--cobalt-surface-3); color: var(--cobalt-text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .28);
 }
-.qr-stage {
-  background:var(--bg); border:1px solid var(--border);
-  border-radius:12px; padding:18px; text-align:center;
+.qr-panel {
+  background: var(--cobalt-bg);
+  border: 1px solid var(--cobalt-border);
+  border-radius: 12px;
+  padding: 20px;
+  display: flex; align-items: center; gap: 20px;
 }
 .qr-box {
-  width:136px; height:136px; margin:10px auto 8px;
-  background:#fff; border-radius:10px; padding:9px;
-  box-shadow:var(--qr-shadow);
-  display:flex; align-items:center; justify-content:center;
+  width: 124px; height: 124px; flex-shrink: 0;
+  background: #fff; border-radius: 10px; padding: 8px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
 }
-.subtle-note { margin:10px 0 0; font-size:12.5px; color:var(--muted); }
-.pill-secondary {
-  display:inline-flex; align-items:center;
-  font-size:11.5px; font-weight:600;
-  padding:4px 10px; border-radius:999px;
-  background:var(--secondary-soft); color:var(--secondary);
+.qr-info h4 {
+  font: 600 14.5px/1.25 var(--display); margin: 0 0 6px; color: var(--cobalt-text);
 }
+.qr-info p { margin: 0 0 10px; font-size: 13px; color: var(--cobalt-muted); line-height: 1.48; }
+.qr-url {
+  display: inline-block;
+  font: 500 11px/1.2 var(--mono);
+  color: var(--cobalt-accent); background: var(--cobalt-accent-soft);
+  padding: 5px 8px; border-radius: 6px;
+}
+.pairing-note {
+  margin: 14px 0 0; font-size: 12.5px; color: var(--cobalt-muted); line-height: 1.5;
+}
+.pairing-note strong { color: var(--cobalt-text); }
 
-.remote-mock {
-  background:var(--surface); border:1px solid var(--border-strong);
-  border-radius:20px; padding:16px; box-shadow:var(--shadow-sm);
-  max-width:340px; width:100%; margin:0 auto;
+/* Realistic Interactive Phone Frame */
+.phone-frame {
+  max-width: 344px; width: 100%; margin: 0 auto;
+  background: #070a10;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 34px;
+  padding: 12px;
+  box-shadow: 0 32px 80px rgba(0, 0, 0, .52), 0 0 0 1px rgba(255, 255, 255, .04) inset;
 }
-.remote-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+.phone-notch {
+  width: 82px; height: 18px; border-radius: 99px;
+  background: #000; margin: 0 auto 10px;
+}
+.phone-screen {
+  background: var(--cobalt-surface);
+  border: 1px solid var(--cobalt-border);
+  border-radius: 22px;
+  padding: 14px;
+}
+.remote-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 11px;
+}
+.remote-brand {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 700 14.5px/1 var(--display); color: var(--cobalt-text);
+}
+.remote-brand .icon-mark { color: var(--cobalt-accent); width: 17px; height: 17px; }
+.remote-live-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  font: 600 10.5px/1 var(--mono);
+  color: var(--cobalt-secondary); background: var(--cobalt-secondary-soft);
+  padding: 5px 8px; border-radius: 999px;
+}
+.remote-live-pill.is-paused { color: #fbbf24; background: rgba(251, 191, 36, .14); }
+
 .remote-preview {
-  background:var(--bg); border:1px solid var(--border);
-  border-radius:12px; padding:12px; margin-bottom:10px;
+  background: var(--cobalt-bg);
+  border: 1px solid var(--cobalt-border);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 11px;
 }
-.remote-text { font:600 17px/1.34 var(--script-font); margin:6px 0 8px; }
-.remote-text .hl { color:var(--accent); }
-.ctrl-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; margin-bottom:8px; }
-.ctrl-grid span {
-  display:flex; align-items:center; justify-content:center;
-  font-size:11.5px; font-weight:600; padding:7px 4px;
-  background:var(--bg); border:1px solid var(--border-strong); border-radius:9px;
+.remote-meta-row {
+  display: flex; justify-content: space-between; align-items: center;
+  font: 600 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em;
+  color: var(--cobalt-muted); margin-bottom: 7px;
 }
-.ctrl-grid span.dim { opacity:.42; }
-.remote-widths { display:grid; grid-template-columns:1fr 1fr 1fr auto; gap:6px; align-items:center; }
-.remote-widths span {
-  font-size:11.5px; font-weight:600; text-align:center; padding:5px 4px;
-  border-radius:8px; background:var(--bg); border:1px solid var(--border-strong);
+.remote-text {
+  font: 500 16px/1.38 var(--script-font); color: var(--cobalt-text);
+  margin: 0 0 10px; min-height: 44px;
 }
-.remote-widths .wpm-num { border:0; background:transparent; font-family:var(--mono); color:var(--muted); }
+.remote-text .hl { color: var(--cobalt-accent); }
+.remote-bar-track {
+  height: 3px; border-radius: 99px; background: var(--cobalt-surface-2); overflow: hidden;
+}
+.remote-bar-fill {
+  height: 100%; width: 42%; border-radius: 99px;
+  background: linear-gradient(90deg, var(--cobalt-accent), var(--cobalt-secondary));
+  transition: width .22s ease;
+}
 
-/* ==================== Shortcuts (Open Hairline Grid) ==================== */
+.ctrl-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px; margin-bottom: 9px;
+}
+.ctrl-grid button {
+  padding: 8px 3px; font-size: 11px; font-weight: 600;
+  border-radius: 9px;
+  background: var(--cobalt-surface-2);
+  border: 1px solid var(--cobalt-border-strong);
+  color: var(--cobalt-text);
+}
+.ctrl-grid button:hover { background: var(--cobalt-surface-3); }
+.ctrl-grid button.is-on {
+  background: var(--cobalt-accent-soft);
+  border-color: var(--cobalt-accent);
+  color: var(--cobalt-accent);
+}
+.remote-bottom {
+  display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 6px; align-items: center;
+}
+.remote-bottom button {
+  font-size: 11px; padding: 6px 4px; border-radius: 8px;
+  background: var(--cobalt-bg); border: 1px solid var(--cobalt-border-strong);
+  color: var(--cobalt-muted);
+}
+.remote-bottom button.is-on {
+  color: var(--cobalt-accent); border-color: var(--cobalt-accent); background: var(--cobalt-accent-soft);
+}
+.remote-wpm {
+  font: 600 11px/1 var(--mono); color: var(--cobalt-muted);
+  white-space: nowrap; padding-left: 2px;
+}
+.phone-home {
+  width: 96px; height: 4px; border-radius: 99px;
+  background: rgba(255, 255, 255, .24); margin: 12px auto 2px;
+}
+
+/* ==================== Controls Section ==================== */
 .kbd-grid {
-  display:grid; grid-template-columns:repeat(3, minmax(0, 1fr));
-  gap:0 36px;
-  border-top:1px solid var(--border-strong);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 38px;
+  border-top: 1px solid var(--border-strong);
 }
 .kbd-row {
-  display:flex; align-items:center; justify-content:space-between; gap:10px;
-  font-size:13.8px; color:var(--upcoming);
-  padding:13px 0; border-bottom:1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 14px; font-weight: 500; color: var(--upcoming);
+  padding: 15px 0; border-bottom: 1px solid var(--border);
 }
-.kbd-keys { display:inline-flex; align-items:center; gap:3px; flex-shrink:0; }
-details.keybind-details {
-  margin-top:18px;
-}
+.kbd-keys { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+details.keybind-details { margin-top: 22px; }
 details.keybind-details summary {
-  cursor:pointer; font-size:13.5px; font-weight:600; color:var(--text); user-select:none;
-  display:inline-flex; align-items:center; gap:6px;
+  list-style: none;
+  display: inline-flex; align-items: center; gap: 8px;
+  cursor: pointer; user-select: none;
+  font: 600 13.5px/1 var(--font);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  padding: 10px 15px; border-radius: 9px;
+  box-shadow: 0 1px 2px rgba(22, 22, 24, .04);
+  transition: background .14s ease, border-color .14s ease;
 }
-details.keybind-details summary:hover { color:var(--accent); }
+details.keybind-details summary::-webkit-details-marker { display: none; }
+details.keybind-details summary:hover { background: var(--surface-2); }
+details.keybind-details summary .chev {
+  transition: transform .2s ease; color: var(--muted);
+}
+details.keybind-details[open] summary .chev { transform: rotate(180deg); color: var(--accent); }
+
 .kb-grid-full {
-  display:grid; grid-template-columns:repeat(auto-fill, minmax(195px, 1fr));
-  gap:8px; margin-top:14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px; margin-top: 14px;
 }
 .kb-row {
-  display:flex; align-items:center; justify-content:space-between; gap:8px;
-  padding:8px 11px; border-radius:8px;
-  background:var(--surface); border:1px solid var(--border); font-size:12.5px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 9px 12px; border-radius: 9px;
+  background: var(--surface); border: 1px solid var(--border); font-size: 12.5px;
 }
-.kb-unbound { font:500 11px/1 var(--mono); color:var(--dim); }
+.kb-unbound { font: 500 11px/1 var(--mono); color: var(--dim); }
 
-/* ==================== FAQ (Balanced 2-column Desktop Layout) ==================== */
+/* ==================== FAQ Section ==================== */
 .faq-layout {
-  display:grid;
-  grid-template-columns:minmax(240px, 320px) minmax(0, 1fr);
-  gap:28px 56px;
-  align-items:start;
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  gap: 28px 64px;
+  align-items: start;
 }
-.faq-aside {
-  position:sticky;
-  top:88px;
+.faq-aside { position: sticky; top: 82px; }
+.faq-aside p { margin: 0 0 18px; font-size: 14.5px; line-height: 1.58; color: var(--upcoming); }
+.faq-links { display: flex; flex-direction: column; gap: 8px; }
+.faq-links a {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 13px; font-weight: 600; color: var(--text);
+  text-decoration: none;
 }
-.faq-aside p {
-  margin:0;
-  font-size:14.5px;
-  line-height:1.58;
-  color:var(--upcoming);
-}
-.faq-list {
-  border-top:1px solid var(--border-strong);
-  width:100%;
-  min-width:0;
-}
-details.faq-item {
-  border-bottom:1px solid var(--border);
-}
+.faq-links a:hover { color: var(--accent); }
+
+.faq-list { border-top: 1px solid var(--border-strong); }
+details.faq-item { border-bottom: 1px solid var(--border); }
 details.faq-item summary {
-  list-style:none;
-  padding:18px 0;
-  display:flex; align-items:center; justify-content:space-between; gap:18px;
-  cursor:pointer;
-  font:600 15.5px/1.35 var(--font);
-  letter-spacing:-.01em;
-  color:var(--text);
-  user-select:none;
+  list-style: none;
+  padding: 19px 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  cursor: pointer;
+  font: 600 15.5px/1.35 var(--display);
+  letter-spacing: -.015em; color: var(--text);
+  user-select: none;
 }
-details.faq-item summary::-webkit-details-marker { display:none; }
+details.faq-item summary::-webkit-details-marker { display: none; }
 details.faq-item summary::after {
-  content:"+";
-  font:400 20px/1 var(--mono);
-  color:var(--muted);
-  flex-shrink:0;
+  content: "+";
+  font: 400 21px/1 var(--mono); color: var(--muted); flex-shrink: 0;
+  transition: transform .18s ease, color .18s ease;
 }
-details.faq-item[open] summary::after { content:"−"; color:var(--accent); }
+details.faq-item[open] summary::after { transform: rotate(45deg); color: var(--accent); }
 details.faq-item p {
-  margin:0 0 18px;
-  max-width:68ch;
-  font-size:14.5px;
-  line-height:1.62;
-  color:var(--upcoming);
+  margin: 0 0 20px; max-width: 68ch;
+  font-size: 14.5px; line-height: 1.62; color: var(--upcoming);
 }
 details.faq-item code {
-  font:500 12.5px/1.2 var(--mono);
-  background:var(--surface-2);
-  padding:2px 5px;
-  border-radius:4px;
-  color:var(--text);
+  font: 500 12.5px/1.2 var(--mono);
+  background: var(--surface-2); padding: 2px 5px; border-radius: 4px; color: var(--text);
 }
 
-/* ==================== Closing CTA & Footer ==================== */
+/* ==================== Closing CTA (Full-Bleed Cobalt Slate) ==================== */
 .cta-band {
-  text-align:center;
-  padding:clamp(56px, 7vw, 84px) 0;
-  border-top:1px solid var(--border);
+  text-align: center;
+  padding: clamp(64px, 8vw, 96px) 0;
+  background:
+    radial-gradient(760px 360px at 50% 0%, rgba(96, 165, 250, .14), transparent 70%),
+    var(--cobalt-bg);
+  color: var(--cobalt-text);
+  border-top: 1px solid rgba(255, 255, 255, .08);
 }
+.cta-band .hero-ctas { margin-bottom: 18px; }
 .cta-band h2 {
-  font:700 clamp(30px, 4vw, 44px)/1.08 var(--wordmark);
-  letter-spacing:-.03em; margin:0 0 12px;
+  font: 700 clamp(32px, 4.4vw, 52px)/1.06 var(--display);
+  letter-spacing: -.04em; margin: 0 auto 14px; max-width: 16ch;
+}
+.cta-band h2 em {
+  font-family: var(--serif-accent); font-style: italic; font-weight: 400;
+  font-size: 1.12em; color: var(--cobalt-accent);
 }
 .cta-band p {
-  margin:0 auto 24px; max-width:48ch;
-  color:var(--upcoming); font-size:15.5px;
+  margin: 0 auto 26px; max-width: 50ch;
+  color: var(--cobalt-muted); font-size: 15.5px;
 }
+.cta-note {
+  margin: 18px auto 0; max-width: 56ch;
+  font: 400 12.5px/1.5 var(--font); color: var(--cobalt-muted);
+}
+.cta-note strong { color: var(--cobalt-text); font-weight: 600; }
 
+/* ==================== Grounded 3-Column Footer ==================== */
 .site-footer {
-  border-top:1px solid var(--border);
-  padding:24px 0 36px; font-size:12.5px; color:var(--muted);
+  background: #090d14;
+  color: var(--cobalt-muted);
+  border-top: 1px solid rgba(255, 255, 255, .07);
+  padding: 40px 0 36px;
+  font-size: 13px;
 }
-.footer-inner {
-  display:flex; align-items:center; justify-content:space-between;
-  flex-wrap:wrap; gap:14px;
+.footer-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 28px 40px;
 }
-.footer-inner a { color:var(--muted); text-decoration:none; }
-.footer-inner a:hover { color:var(--text); }
+.footer-brand {
+  display: inline-flex; align-items: center; gap: 8px;
+  font: 700 16px/1 var(--display); color: var(--cobalt-text);
+  margin-bottom: 10px;
+}
+.footer-brand .icon-mark { color: var(--cobalt-accent); width: 18px; height: 18px; }
+.footer-about { margin: 0; max-width: 36ch; line-height: 1.55; color: var(--cobalt-muted); }
+.footer-col h4 {
+  font: 600 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em;
+  color: var(--cobalt-text); margin: 0 0 12px;
+}
+.footer-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.footer-col a { color: var(--cobalt-muted); text-decoration: none; }
+.footer-col a:hover { color: var(--cobalt-text); }
+.footer-bottom {
+  margin-top: 32px; padding-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, .07);
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px; font-size: 12px;
+}
 
-/* ==================== Responsive (Phone / Tablet / Laptop / Desktop) ==================== */
-@media (max-width:1024px) {
-  .faq-layout { grid-template-columns:1fr; gap:20px; }
-  .faq-aside { position:static; max-width:52ch; }
-  .wireless-grid { grid-template-columns:1fr 1fr; gap:20px; }
+/* ==================== Responsive ==================== */
+@media (max-width: 1024px) {
+  .bento-tile.span-7, .bento-tile.span-5 { grid-column: span 12; }
+  .wireless-grid { grid-template-columns: 1fr; gap: 28px; }
+  .faq-layout { grid-template-columns: 1fr; gap: 24px; }
+  .faq-aside { position: static; max-width: 52ch; }
 }
-@media (max-width:900px) {
-  .pillars { grid-template-columns:1fr; gap:22px; }
-  .pillar-visual { height:112px; max-width:420px; }
-  .studio-bento { grid-template-columns:1fr; }
-  .wireless-grid { grid-template-columns:1fr; }
-  .kbd-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+@media (max-width: 860px) {
+  .compare-grid { grid-template-columns: 1fr; }
+  .compare-col { border-right: 0; border-bottom: 1px solid var(--border); }
+  .compare-col:last-child { border-bottom: 0; }
+  .voice-row { grid-template-columns: 1fr; gap: 18px; padding: 26px 0; }
+  .kbd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .footer-grid { grid-template-columns: 1fr 1fr; }
 }
-@media (max-width:760px) {
-  .header-inner {
-    grid-template-columns:1fr auto;
-    padding:7px 8px 7px 12px;
-  }
-  .site-nav, .header-gh { display:none; }
-  .nav-toggle { display:inline-flex; }
-  .header-dl { padding:7px 13px; font-size:12.5px; }
-  .kbd-grid { grid-template-columns:1fr; }
-  .demo-header { padding:8px 14px; }
-  .demo-footer { padding:8px 14px 10px; }
-  .demo-controls { width:100%; justify-content:space-between; }
+@media (max-width: 760px) {
+  .header-inner { grid-template-columns: 1fr auto; }
+  .site-nav, .header-gh { display: none; }
+  .nav-toggle { display: inline-flex; }
+  .kbd-grid { grid-template-columns: 1fr; }
+  .qr-panel { flex-direction: column; text-align: center; }
+  .cam-stage[data-layout="side"] { grid-template-columns: 1fr; grid-template-rows: 96px 1fr; }
+  .cam-stage { height: 248px; }
+  .footer-grid { grid-template-columns: 1fr; }
 }
-@media (max-width:520px) {
-  .hero h1 { max-width:none; font-size:clamp(31px, 8.6vw, 40px); }
-  .hero-badge { font-size:11.5px; padding:5px 11px 5px 9px; }
-  .take-strip { grid-template-columns:repeat(2, minmax(0, 1fr)); }
-  .demo-copy { font-size:clamp(21px, 5.8vw, 28px); padding:74px 0 130px; }
-  .demo-stage { padding:0 20px; }
-  .demo-marker { left:8px; height:34px; margin-top:-17px; }
-  .demo-controls .seg { order:3; width:100%; justify-content:center; }
-  .demo-controls .seg button { flex:1; }
-  .cam-triad { gap:6px; padding:10px 8px; }
-  .pairing-mock { padding:16px; }
-  .studio-tile { padding:16px; }
-  .remote-mock { max-width:100%; }
-  .hero-ctas .btn { width:100%; }
+@media (max-width: 540px) {
+  .hero h1 { font-size: clamp(34px, 9.2vw, 44px); }
+  .hero-kicker .sep:last-of-type { display: none; }
+  .hero-ctas .btn { width: 100%; }
+  .demo-header { padding: 9px 12px; gap: 8px; }
+  .demo-tools { gap: 4px; flex-wrap: nowrap; }
+  .demo-ghost, .demo-mic { padding: 5px 9px; font-size: 11.5px; gap: 4px; }
+  .demo-copy { font-size: clamp(20px, 5.4vw, 25px); padding: 48px 0 140px; }
+  .demo-stage { padding: 0 22px; }
+  .demo-marker { left: 10px; height: 30px; margin-top: -15px; }
+  .demo-controls { width: 100%; justify-content: space-between; }
+  .take-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cmd-list { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior:auto; }
-  *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  .js-ready [data-reveal] { opacity: 1 !important; transform: none !important; }
 }
 </style>
 </head>
@@ -1010,7 +1537,7 @@ details.faq-item code {
       <a href="#voice">Voice</a>
       <a href="#studio">Studio</a>
       <a href="#wireless">Wireless</a>
-      <a href="#shortcuts">Controls</a>
+      <a href="#controls">Controls</a>
       <a href="#faq">FAQ</a>
     </nav>
 
@@ -1033,7 +1560,7 @@ details.faq-item code {
     <a href="#voice">Voice</a>
     <a href="#studio">Studio</a>
     <a href="#wireless">Wireless</a>
-    <a href="#shortcuts">Controls</a>
+    <a href="#controls">Controls</a>
     <a href="#faq">FAQ</a>
     <div class="mobile-nav-sep" aria-hidden="true"></div>
     <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener">
@@ -1047,14 +1574,12 @@ details.faq-item code {
   <!-- ==================== Hero ==================== -->
   <section class="hero">
     <div class="container">
-      <div class="hero-badge">
-        <span class="hero-badge-dot" aria-hidden="true"></span>
-        <span><strong>v1.0.0</strong> · Free &amp; offline for Windows</span>
-      </div>
-      <h1>Speak naturally.<br>The script <em>keeps&nbsp;up.</em></h1>
+      <h1>Speak naturally.<br>The script <em>keeps&nbsp;up.<svg class="hero-underline" viewBox="0 0 220 22" preserveAspectRatio="none" aria-hidden="true"><path d="M2 15 Q 112 3 218 11"/></svg></em></h1>
+
       <p class="hero-lead">
-        A free, open-source teleprompter that runs 100% locally on your PC. It listens to your voice, waits when you pause, and never uploads your audio or scripts.
+        <strong>The offline teleprompter for Windows.</strong> Listens locally on your PC, waits through every pause, and keeps your voice and scripts strictly on your machine.
       </p>
+
       <div class="hero-ctas">
         <a href="https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe" class="btn btn-primary">
           <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
@@ -1062,401 +1587,406 @@ details.faq-item code {
         </a>
         <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener" class="btn btn-secondary">
           <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
-          View on GitHub
+          View source
         </a>
       </div>
-      <div class="hero-meta" aria-label="Key details">
-        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>Windows 10 / 11 (x64)</span>
-        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>100% offline</span>
-        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>~77 MB installer</span>
-        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>No admin prompt</span>
+
+      <p class="hero-spec-line">
+        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Windows 10 / 11 (x64)</span>
+        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>~77 MB · No admin prompt</span>
+        <a href="#smartscreen-faq"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>Unsigned build tip</a>
+      </p>
+
+      <!-- Live Interactive Preview Window (visible above the fold!) -->
+      <div class="preview-wrap" id="preview">
+        <div class="demo-shell" id="demoShell" data-preview-theme="paper">
+          <button type="button" class="demo-focus-exit" id="exitFocusBtn">Exit focus (Esc)</button>
+
+          <div class="demo-header">
+            <div class="demo-left">
+              <div class="demo-brand">
+                <svg class="icon icon-mark" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
+                </svg>
+                <span>Pace</span>
+              </div>
+            </div>
+
+            <div class="demo-tools">
+              <button type="button" class="demo-ghost demo-auto" id="simAutoBtn" aria-pressed="false">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                Auto
+              </button>
+              <button type="button" class="demo-mic" id="simVoiceBtn" aria-pressed="false">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
+                <span id="simVoiceLabel">Start mic</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="demo-stage-wrap">
+            <div class="demo-toast" id="demoToast" role="status" aria-live="polite"></div>
+            <div class="demo-marker" id="demoMarker" aria-hidden="true"></div>
+            <div class="demo-stage" id="demoStage">
+              <div class="demo-copy" id="demoCopy"></div>
+            </div>
+          </div>
+
+          <div class="demo-meter" aria-hidden="true"><div class="demo-bar" id="demoBar"></div></div>
+
+          <div class="demo-footer">
+            <div class="demo-status">
+              <span class="status-chip" id="demoStatus"><span class="dot" id="demoDot"></span><span id="demoStatusText">Mic off</span></span>
+              <span class="wave-mini" id="waveMini" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              </span>
+            </div>
+
+            <div class="demo-controls">
+              <button type="button" class="btn-sm" id="readAllBtn" aria-pressed="false">Read all</button>
+              <div class="seg" role="group" aria-label="Reading column width">
+                <button type="button" data-width="22ch" aria-pressed="false">Lens</button>
+                <button type="button" data-width="34ch" aria-pressed="false">Studio</button>
+                <button type="button" data-width="100%" aria-pressed="true">Wide</button>
+              </div>
+              <div class="stepper" role="group" aria-label="Text size">
+                <button type="button" class="btn-sm" id="sizeDownBtn" aria-label="Smaller text">A−</button>
+                <span class="stepper-val" id="sizeVal">32</span>
+                <button type="button" class="btn-sm" id="sizeUpBtn" aria-label="Larger text">A+</button>
+              </div>
+              <button type="button" class="btn-sm" id="demoResetBtn" title="Back to top" aria-label="Restart">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>
+              </button>
+              <button type="button" class="btn-sm" id="demoFocusBtn" title="Hide controls" aria-label="Focus mode">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
       </div>
-    </div>
-  </section>
-
-  <!-- ==================== Interactive Pace Window Preview ==================== -->
-  <section class="preview-section" id="preview" aria-label="Interactive Pace preview">
-    <div class="container">
-      <div class="demo-shell" id="demoShell">
-        <button type="button" class="demo-focus-exit" id="exitFocusBtn">Exit focus (Esc)</button>
-
-        <div class="demo-header">
-          <div class="demo-brand">
-            <svg class="icon icon-mark" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
-            </svg>
-            <span>Pace</span>
-          </div>
-          <div class="demo-tools">
-            <div class="seg" role="group" aria-label="Preview theme">
-              <button type="button" data-preview-theme-btn="paper" aria-pressed="true">Paper</button>
-              <button type="button" data-preview-theme-btn="cobalt" aria-pressed="false">Cobalt</button>
-            </div>
-            <span class="nav-sep" aria-hidden="true"></span>
-            <button type="button" class="demo-ghost demo-auto" id="simAutoBtn" aria-pressed="false">
-              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-              Auto
-            </button>
-            <button type="button" class="demo-mic" id="simVoiceBtn" aria-pressed="false">
-              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
-              <span id="simVoiceLabel">Start mic</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="demo-stage-wrap">
-          <div class="demo-toast" id="demoToast" role="status" aria-live="polite"></div>
-          <div class="demo-marker" id="demoMarker" aria-hidden="true"></div>
-          <div class="demo-stage" id="demoStage">
-            <div class="demo-copy" id="demoCopy"></div>
-          </div>
-        </div>
-
-        <div class="demo-meter" aria-hidden="true"><div class="demo-bar" id="demoBar"></div></div>
-
-        <div class="demo-footer">
-          <div class="demo-status">
-            <span class="status-chip" id="demoStatus"><span class="dot" id="demoDot"></span><span id="demoStatusText">Mic off</span></span>
-            <span class="mic-level" aria-hidden="true"><span class="mic-level-fill" id="micLevelFill"></span></span>
-          </div>
-
-          <div class="demo-controls">
-            <button type="button" class="btn-sm" id="readAllBtn" aria-pressed="false">Read all</button>
-            <div class="seg" role="group" aria-label="Reading column width">
-              <button type="button" data-width="22ch" aria-pressed="false">Lens</button>
-              <button type="button" data-width="34ch" aria-pressed="false">Studio</button>
-              <button type="button" data-width="100%" aria-pressed="true">Wide</button>
-            </div>
-            <div class="stepper" role="group" aria-label="Text size">
-              <button type="button" class="btn-sm" id="sizeDownBtn" aria-label="Smaller text">A−</button>
-              <span class="stepper-val" id="sizeVal">36</span>
-              <button type="button" class="btn-sm" id="sizeUpBtn" aria-label="Larger text">A+</button>
-            </div>
-            <button type="button" class="btn-sm" id="demoResetBtn" title="Back to top" aria-label="Restart">
-              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>
-            </button>
-            <button type="button" class="btn-sm" id="demoFocusBtn" title="Hide controls" aria-label="Focus mode">
-              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <p class="demo-hint">Browser preview — click any word to jump, or tap <strong>Start mic</strong> to watch it pace along.</p>
     </div>
   </section>
 
   <!-- ==================== Voice ==================== -->
   <section class="section" id="voice">
     <div class="container">
-      <div class="section-head">
-        <p class="eyebrow">Voice</p>
-        <h2>Reads at your speed. Never rushes your delivery.</h2>
-        <p class="section-sub">Stop chasing a timer. Pace follows your actual voice on your PC, waits through pauses, and keeps your place if you go off script.</p>
+      <div class="section-head" data-reveal>
+        <p class="eyebrow">Voice engine</p>
+        <h2>Reads at your speed. <em>Never rushes.</em></h2>
+        <p class="section-sub">Offline speech recognition running on your CPU.</p>
       </div>
 
-      <div class="pillars">
-        <article class="pillar">
-          <div class="pillar-visual" aria-hidden="true">
-            <svg viewBox="0 0 280 96" fill="none">
-              <!-- Live speech waveform -->
-              <g stroke="#18181b" stroke-width="3" stroke-linecap="round" opacity=".82">
-                <path d="M22 44v8M32 34v28M42 22v52M52 30v36M62 39v18"/>
-              </g>
-              <g stroke="#d92d20" stroke-width="3" stroke-linecap="round">
-                <path d="M72 26v44M82 36v24"/>
-              </g>
-              <!-- Arrow to local PC chip -->
-              <path d="M98 48h26m0 0-5-5m5 5-5 5" stroke="#a8a49c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-              <!-- Local CPU / script box -->
-              <rect x="136" y="18" width="124" height="60" rx="10" fill="#f6f4ef" stroke="rgba(24,24,27,.18)" stroke-width="1.3"/>
-              <text x="150" y="38" font-family="Cascadia Mono,Consolas,monospace" font-size="9" font-weight="600" fill="#0f766e">LOCAL · OFFLINE</text>
-              <rect x="150" y="48" width="96" height="5" rx="2.5" fill="#e2ded4"/>
-              <rect x="150" y="48" width="54" height="5" rx="2.5" fill="#d92d20"/>
-              <rect x="150" y="60" width="76" height="4" rx="2" fill="#d8d4ca"/>
-            </svg>
+      <div class="voice-rows">
+        <article class="voice-row" data-reveal>
+          <div class="voice-row-copy">
+            <span class="voice-num">01 · OFFLINE TRACKING</span>
+            <h3>Follows your voice, holds on pauses</h3>
+            <p>Runs over local loopback and waits steadily until you speak again.</p>
           </div>
-          <span class="pillar-num">01</span>
-          <h3>Follows your voice offline</h3>
-          <p>Runs locally on your PC. Pause for a beat and the reading line waits for you.</p>
+          <div class="voice-art" aria-hidden="true">
+            <div class="local-card">
+              <div class="local-top">
+                <span>127.0.0.1 LOOPBACK</span>
+                <span class="local-pill"><span class="dot"></span>0 KB uploaded</span>
+              </div>
+              <div class="local-bars">
+                <i style="height:24%"></i><i style="height:44%"></i><i style="height:68%"></i><i style="height:86%" class="hot"></i>
+                <i style="height:58%"></i><i style="height:32%"></i><i style="height:20%"></i><i style="height:46%"></i>
+                <i style="height:76%"></i><i style="height:96%" class="hot"></i><i style="height:80%" class="hot"></i><i style="height:52%"></i>
+                <i style="height:30%"></i><i style="height:22%"></i><i style="height:48%"></i><i style="height:70%"></i>
+                <i style="height:88%" class="hot"></i><i style="height:64%"></i><i style="height:40%"></i><i style="height:26%"></i>
+                <i style="height:54%"></i><i style="height:78%"></i><i style="height:62%"></i><i style="height:38%"></i>
+                <i style="height:22%"></i><i style="height:46%"></i><i style="height:72%" class="hot"></i><i style="height:84%" class="hot"></i>
+                <i style="height:50%"></i><i style="height:30%"></i><i style="height:42%"></i><i style="height:24%"></i>
+              </div>
+              <div class="local-foot">
+                <span>Engine: <strong>sherpa-onnx Zipformer</strong></span>
+                <span>Network: <strong>Offline</strong></span>
+              </div>
+            </div>
+          </div>
         </article>
 
-        <article class="pillar">
-          <div class="pillar-visual" aria-hidden="true">
-            <svg viewBox="0 0 280 96" fill="none">
-              <!-- Straight script track -->
-              <line x1="20" y1="54" x2="260" y2="54" stroke="#d8d4ca" stroke-width="2" stroke-dasharray="4 4"/>
-              <!-- Locked segment -->
-              <line x1="20" y1="54" x2="88" y2="54" stroke="#18181b" stroke-width="3" stroke-linecap="round"/>
-              <!-- Widened search window -->
-              <rect x="88" y="34" width="112" height="40" rx="8" fill="rgba(15,118,110,.08)" stroke="rgba(15,118,110,.32)" stroke-width="1.2" stroke-dasharray="4 3"/>
-              <text x="144" y="25" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="8.5" font-weight="600" fill="#0f766e">SEARCH WINDOW · 100 → 220 WORDS</text>
-              <!-- Resumed match dot -->
-              <circle cx="174" cy="54" r="7" fill="rgba(217,45,32,.18)"/>
-              <circle cx="174" cy="54" r="3.8" fill="#d92d20"/>
-              <line x1="174" y1="54" x2="256" y2="54" stroke="#d92d20" stroke-width="3" stroke-linecap="round"/>
-              <text x="174" y="84" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="8.5" font-weight="600" fill="#d92d20">AUTO MATCH</text>
-            </svg>
+        <article class="voice-row" data-reveal>
+          <div class="voice-row-copy">
+            <span class="voice-num">02 · VOICE COMMANDS</span>
+            <h3>Hands-free script control</h3>
+            <p>Say “Prompter” to jump, pause, resume, edit, or undo.</p>
           </div>
-          <span class="pillar-num">02</span>
-          <h3>Stays forgiving when you ad-lib</h3>
-          <p>Go off script for a beat—Pace widens its search window automatically, and you can click any word anytime to jump.</p>
-        </article>
-
-        <article class="pillar">
-          <div class="pillar-visual" aria-hidden="true">
-            <svg viewBox="0 0 280 96" fill="none">
-              <!-- Wake word pill -->
-              <rect x="20" y="34" width="84" height="28" rx="14" fill="#18181b"/>
-              <text x="62" y="51.5" text-anchor="middle" font-family="Inter,sans-serif" font-size="10.5" font-weight="600" fill="#f6f4ef">“Prompter”</text>
-              <!-- Branches -->
-              <path d="M104 48 H128 M128 24 V72 M128 24 H146 M128 48 H146 M128 72 H146" stroke="rgba(24,24,27,.24)" stroke-width="1.5" stroke-linecap="round"/>
-              <!-- Command pills -->
-              <rect x="148" y="12" width="112" height="22" rx="11" fill="#f6f4ef" stroke="rgba(24,24,27,.18)" stroke-width="1"/>
-              <text x="204" y="26.5" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="9.5" font-weight="600" fill="#18181b">top · back</text>
-              <rect x="148" y="37" width="112" height="22" rx="11" fill="#f6f4ef" stroke="rgba(24,24,27,.18)" stroke-width="1"/>
-              <text x="204" y="51.5" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="9.5" font-weight="600" fill="#0f766e">pause · resume</text>
-              <rect x="148" y="62" width="112" height="22" rx="11" fill="rgba(217,45,32,.08)" stroke="rgba(217,45,32,.28)" stroke-width="1"/>
-              <text x="204" y="76.5" text-anchor="middle" font-family="Cascadia Mono,Consolas,monospace" font-size="9.5" font-weight="600" fill="#d92d20">edit · undo</text>
-            </svg>
+          <div class="voice-art" aria-hidden="true">
+            <div class="cmd-card">
+              <div class="cmd-heard"><span class="cmd-dot"></span><span>“Prompter, back to top”</span></div>
+              <div class="cmd-list">
+                <div class="cmd-item is-hi"><code>top / back</code><span>Jump position</span></div>
+                <div class="cmd-item"><code>pause / resume</code><span>Hold scroll</span></div>
+                <div class="cmd-item"><code>next para</code><span>Step section</span></div>
+                <div class="cmd-item"><code>edit / undo</code><span>Previewed change</span></div>
+              </div>
+            </div>
           </div>
-          <span class="pillar-num">03</span>
-          <h3>Hands-free commands</h3>
-          <p>Say “Prompter” to jump to the top, move by line or paragraph, pause, resume, remove or replace a sentence (previewed first), or undo.</p>
         </article>
-      </div>
-
-      <div class="model-line">
-        <span><strong>Speech model</strong> · bundled inside Pace, runs 100% locally</span>
-        <span class="model-name">sherpa-onnx Streaming Zipformer (English, int8)</span>
       </div>
     </div>
   </section>
 
-  <!-- ==================== Studio ==================== -->
+  <!-- ==================== Studio (Asymmetric Interactive Bento) ==================== -->
   <section class="section" id="studio">
     <div class="container">
-      <div class="section-head">
-        <p class="eyebrow">Studio</p>
-        <h2>Write, rehearse, and keep everything local.</h2>
-        <p class="section-sub">Camera layouts, practice take metrics, a permanent script library, and local voice calibration—all in one quiet window.</p>
+      <div class="section-head" data-reveal>
+        <p class="eyebrow">Studio workspace</p>
+        <h2>Write, rehearse, and stay <em>local.</em></h2>
+        <p class="section-sub">Camera, takes, scripts, and voice tuning in one calm window.</p>
       </div>
 
-      <div class="studio-bento">
-        <!-- Tile 1: Camera preview layouts (clean schematic visual) -->
-        <article class="studio-tile">
-          <div class="studio-tile-head">
-            <h3>Camera preview</h3>
-            <span class="studio-tile-tag">3 layouts</span>
-          </div>
-          <div class="cam-triad" aria-label="Three camera layouts: beside, top strip, and floating">
-            <div class="cam-scheme">
-              <svg viewBox="0 0 112 72" fill="none" aria-hidden="true">
-                <rect x="1" y="1" width="110" height="70" rx="8" fill="#fbfaf7" stroke="rgba(24,24,27,.18)" stroke-width="1.2"/>
-                <rect x="8" y="10" width="38" height="52" rx="5" fill="#18181b"/>
-                <circle cx="27" cy="30" r="7" fill="rgba(255,255,255,.22)"/>
-                <path d="M16 52c2-7 6-10 11-10s9 3 11 10" fill="rgba(255,255,255,.18)"/>
-                <rect x="54" y="20" width="46" height="4.5" rx="2" fill="#e2ded4"/>
-                <rect x="54" y="32" width="48" height="5" rx="2" fill="#18181b"/>
-                <rect x="51" y="30" width="2" height="10" rx="1" fill="#d92d20"/>
-                <rect x="54" y="45" width="38" height="4.5" rx="2" fill="#d8d4ca"/>
-              </svg>
-              <span>Side</span>
+      <div class="bento-grid">
+        <!-- Span 7: Interactive Camera Preview -->
+        <article class="bento-tile span-7" data-reveal>
+          <div class="bento-head bento-head--stack">
+            <div>
+              <h3>Camera preview</h3>
+              <p>Switch layouts or mirror.</p>
             </div>
-            <div class="cam-scheme">
-              <svg viewBox="0 0 112 72" fill="none" aria-hidden="true">
-                <rect x="1" y="1" width="110" height="70" rx="8" fill="#fbfaf7" stroke="rgba(24,24,27,.18)" stroke-width="1.2"/>
-                <rect x="30" y="8" width="52" height="22" rx="4.5" fill="#18181b"/>
-                <circle cx="56" cy="19" r="5" fill="rgba(255,255,255,.22)"/>
-                <circle cx="74" cy="14" r="2" fill="#d92d20"/>
-                <rect x="20" y="40" width="72" height="4.5" rx="2" fill="#18181b"/>
-                <rect x="16" y="38" width="2" height="9" rx="1" fill="#d92d20"/>
-                <rect x="26" y="51" width="60" height="4" rx="2" fill="#d8d4ca"/>
-              </svg>
-              <span>Top</span>
-            </div>
-            <div class="cam-scheme">
-              <svg viewBox="0 0 112 72" fill="none" aria-hidden="true">
-                <rect x="1" y="1" width="110" height="70" rx="8" fill="#fbfaf7" stroke="rgba(24,24,27,.18)" stroke-width="1.2"/>
-                <rect x="14" y="19" width="56" height="4" rx="2" fill="#e2ded4"/>
-                <rect x="14" y="31" width="62" height="5" rx="2" fill="#18181b"/>
-                <rect x="10" y="29" width="2" height="10" rx="1" fill="#d92d20"/>
-                <rect x="14" y="44" width="46" height="4" rx="2" fill="#d8d4ca"/>
-                <rect x="68" y="38" width="36" height="25" rx="5" fill="#18181b" stroke="#fbfaf7" stroke-width="2"/>
-                <circle cx="86" cy="48" r="4" fill="rgba(255,255,255,.24)"/>
-                <circle cx="96" cy="44" r="1.8" fill="#d92d20"/>
-              </svg>
-              <span>PiP</span>
+            <div class="cam-controls-bar">
+              <div class="seg" role="group" aria-label="Camera layout preview">
+                <button type="button" data-cam-layout="side" aria-pressed="true">Side</button>
+                <button type="button" data-cam-layout="top" aria-pressed="false">Top</button>
+                <button type="button" data-cam-layout="pip" aria-pressed="false">PiP</button>
+              </div>
+              <button type="button" class="btn-sm" id="camMirrorBtn" aria-pressed="true">Mirror</button>
             </div>
           </div>
-          <p class="studio-tile-cap">Switch cameras and mirror the selfie view right beside your script.</p>
+
+          <div class="cam-stage" id="camStage" data-layout="side" aria-label="Interactive camera layout preview">
+            <div class="cam-feed is-mirrored" id="camFeed">
+              <span class="cam-rec"><i></i>REC</span>
+              <span class="cam-mirror-badge" id="camMirrorBadge">Mirrored</span>
+              <svg class="cam-silhouette" viewBox="0 0 120 110" fill="none" aria-hidden="true">
+                <circle cx="60" cy="39" r="21" fill="rgba(226,232,240,.24)"/>
+                <path d="M18 110c4-28 20-44 42-44s38 16 42 44" fill="rgba(226,232,240,.18)"/>
+              </svg>
+            </div>
+            <div class="cam-script">
+              <span class="eyebar" aria-hidden="true"></span>
+              <span class="dim">Welcome back to the channel.</span>
+              <span>Look straight into the <span class="now">camera lens</span> and read smoothly.</span>
+            </div>
+          </div>
         </article>
 
-        <!-- Tile 2: Practice take review visual -->
-        <article class="studio-tile">
-          <div class="studio-tile-head">
-            <h3>Practice takes</h3>
-            <span class="studio-tile-tag">.webm · local only</span>
+        <!-- Span 5: Practice Takes with Legend -->
+        <article class="bento-tile span-5" data-reveal data-delay="1">
+          <div class="bento-head">
+            <div>
+              <h3>Practice takes</h3>
+              <p>Local <code>.webm</code> delivery stats.</p>
+            </div>
+            <span class="bento-tag">.webm</span>
           </div>
-          <div class="take-visual" aria-label="Example speaking cadence chart and metrics">
+
+          <div class="take-box">
+            <div class="take-legend">
+              <span><i style="background:var(--secondary)"></i>On pace</span>
+              <span><i style="background:var(--accent)"></i>Rush / filler</span>
+              <span><i style="background:var(--surface-3)"></i>Pause</span>
+            </div>
             <div class="take-bars" aria-hidden="true">
-              <i style="height:36%"></i><i style="height:58%" class="hi"></i><i style="height:72%" class="hi"></i><i style="height:64%" class="hi"></i>
-              <i style="height:22%"></i><i style="height:48%" class="hi"></i><i style="height:82%" class="hi"></i><i style="height:92%" class="warn"></i>
-              <i style="height:76%" class="hi"></i><i style="height:62%" class="hi"></i><i style="height:18%"></i><i style="height:54%" class="hi"></i>
-              <i style="height:68%" class="hi"></i><i style="height:74%" class="hi"></i><i style="height:88%" class="warn"></i><i style="height:60%" class="hi"></i>
-              <i style="height:46%" class="hi"></i><i style="height:26%"></i><i style="height:66%" class="hi"></i><i style="height:58%" class="hi"></i>
+              <i style="height:28%"></i><i style="height:56%" class="hi"></i><i style="height:70%" class="hi"></i><i style="height:60%" class="hi"></i>
+              <i style="height:18%"></i><i style="height:46%" class="hi"></i><i style="height:78%" class="hi"></i><i style="height:94%" class="warn"></i>
+              <i style="height:74%" class="hi"></i><i style="height:62%" class="hi"></i><i style="height:20%"></i><i style="height:52%" class="hi"></i>
+              <i style="height:66%" class="hi"></i><i style="height:72%" class="hi"></i><i style="height:88%" class="warn"></i><i style="height:58%" class="hi"></i>
+              <i style="height:46%" class="hi"></i><i style="height:24%"></i><i style="height:64%" class="hi"></i>
             </div>
-            <div class="take-strip">
-              <div class="take-metric"><strong>01:18</strong><span>Duration</span></div>
-              <div class="take-metric"><strong>148</strong><span>Actual WPM</span></div>
-              <div class="take-metric"><strong>3</strong><span>Pauses</span></div>
-              <div class="take-metric"><strong>2</strong><span>Fillers</span></div>
+            <div class="take-stats">
+              <div><strong>01:18</strong><span>Duration</span></div>
+              <div><strong>148</strong><span>Actual WPM</span></div>
+              <div><strong>3</strong><span>Pauses</span></div>
+              <div><strong>2</strong><span>Fillers</span></div>
             </div>
           </div>
-          <p class="studio-tile-cap">Optional countdown and instant pace review—never uploaded.</p>
         </article>
 
-        <!-- Tile 3: Script library & file formats visual -->
-        <article class="studio-tile">
-          <div class="studio-tile-head">
-            <h3>Script library</h3>
-            <span class="studio-tile-tag">Import · Export .md</span>
-          </div>
-          <div class="sheet-list" aria-label="Example saved script library">
-            <div class="sheet-item">
-              <div>
-                <div class="sheet-item-title">Product Walkthrough</div>
-                <div class="sheet-item-meta">312 words · .docx</div>
-              </div>
-              <span class="sheet-folder">YouTube</span>
+        <!-- Span 7: Script Library -->
+        <article class="bento-tile span-7" data-reveal>
+          <div class="bento-head">
+            <div>
+              <h3>Script library</h3>
+              <p>Saved in folders on your PC.</p>
             </div>
-            <div class="sheet-item">
-              <div>
-                <div class="sheet-item-title">Quarterly Keynote</div>
-                <div class="sheet-item-meta">640 words · .pdf</div>
+            <span class="bento-tag">Export .md</span>
+          </div>
+
+          <div class="lib-box">
+            <div class="lib-row">
+              <div class="lib-row-main">
+                <span class="lib-file-icon">DOCX</span>
+                <div>
+                  <div class="lib-title">Product Walkthrough</div>
+                  <div class="lib-meta">312 words · updated 2m ago</div>
+                </div>
               </div>
-              <span class="sheet-folder">Talks</span>
+              <span class="lib-folder">YouTube</span>
             </div>
-            <div class="sheet-item">
-              <div>
-                <div class="sheet-item-title">Episode 12 Intro</div>
-                <div class="sheet-item-meta">184 words · .md</div>
+            <div class="lib-row">
+              <div class="lib-row-main">
+                <span class="lib-file-icon">PDF</span>
+                <div>
+                  <div class="lib-title">Quarterly Keynote</div>
+                  <div class="lib-meta">640 words · 4m 20s target</div>
+                </div>
               </div>
-              <span class="sheet-folder">Podcast</span>
+              <span class="lib-folder">Talks</span>
+            </div>
+            <div class="lib-row">
+              <div class="lib-row-main">
+                <span class="lib-file-icon">MD</span>
+                <div>
+                  <div class="lib-title">Episode 12 Cold Open</div>
+                  <div class="lib-meta">184 words · cues enabled</div>
+                </div>
+              </div>
+              <span class="lib-folder">Podcast</span>
             </div>
           </div>
-          <div class="format-row" aria-label="Supported file formats">
-            <span class="fmt-tag">.docx</span>
-            <span class="fmt-tag">.pdf</span>
-            <span class="fmt-tag">.md</span>
-            <span class="fmt-tag">.srt</span>
-            <span class="fmt-tag">.txt</span>
+
+          <div class="drop-row">
+            <span>Drag &amp; drop</span>
+            <div class="fmt-pills">
+              <span class="fmt-pill">.docx</span>
+              <span class="fmt-pill">.pdf</span>
+              <span class="fmt-pill">.md</span>
+              <span class="fmt-pill">.srt</span>
+              <span class="fmt-pill">.txt</span>
+            </div>
           </div>
-          <p class="studio-tile-cap">Saved permanently in folders on your PC—edit or delete anytime.</p>
         </article>
 
-        <!-- Tile 4: Voice calibration visual -->
-        <article class="studio-tile">
-          <div class="studio-tile-head">
-            <h3>Voice calibration</h3>
-            <span class="studio-tile-tag">6 short lines</span>
-          </div>
-          <div class="cal-visual" aria-label="Example voice calibration progress">
-            <div class="cal-sentence-mock">“Welcome to your studio broadcast.”</div>
-            <div class="cal-steps" aria-hidden="true">
-              <span class="cur"></span><span></span><span></span>
-              <span></span><span></span><span></span>
+        <!-- Span 5: Interactive Voice Calibration -->
+        <article class="bento-tile span-5" data-reveal data-delay="1">
+          <div class="bento-head">
+            <div>
+              <h3>Voice calibration</h3>
+              <p>6 lines, saved locally.</p>
             </div>
-            <div class="cal-meta">
-              <span>Line 1 of 6</span>
-              <span style="color:var(--secondary);">100% local</span>
+            <span class="bento-tag">100% local</span>
+          </div>
+
+          <div class="cal-box">
+            <div class="cal-quote" id="calQuote">“Welcome to your studio broadcast.”</div>
+            <div class="cal-progress" id="calProgress" aria-hidden="true">
+              <span class="cur"></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <div class="cal-bottom">
+              <span class="cal-count" id="calCount">Line 1 of 6</span>
+              <button type="button" class="btn-sm" id="calNextBtn">Read next line →</button>
             </div>
           </div>
-          <p class="studio-tile-cap">Tunes recognition to your pronunciation. Reset anytime.</p>
         </article>
       </div>
     </div>
   </section>
 
-  <!-- ==================== Wireless ==================== -->
-  <section class="section" id="wireless">
+  <!-- ==================== Wireless (Full-Bleed Cobalt Slate Dark Band) ==================== -->
+  <section class="section band-dark" id="wireless">
     <div class="container">
-      <div class="section-head">
+      <div class="section-head" data-reveal>
         <p class="eyebrow">Wireless</p>
-        <h2>Use your phone or tablet on the same Wi-Fi.</h2>
-        <p class="section-sub">Scan a QR code to turn a second screen into a read-only display, or control Pace from your phone—no cloud, no account.</p>
+        <h2>Use your phone on the <em>same Wi-Fi.</em></h2>
+        <p class="section-sub">Scan a QR code for a read-only display or touch remote.</p>
       </div>
 
       <div class="wireless-grid">
-        <div class="pairing-mock">
+        <div class="pairing-card" data-reveal>
           <div class="pairing-top">
-            <strong style="font:700 17px/1 var(--wordmark);">Wireless</strong>
-            <span class="pill-secondary">Local Wi-Fi</span>
+            <strong>Wireless sharing</strong>
+            <span class="pill-mint"><span class="dot"></span>Port 8770 · LAN</span>
           </div>
+
           <div class="pairing-tabs" role="tablist" aria-label="QR code role">
-            <button type="button" role="tab" id="tabDisplay" aria-selected="true">Display</button>
-            <button type="button" role="tab" id="tabRemote" aria-selected="false">Remote</button>
+            <button type="button" role="tab" id="tabDisplay" aria-selected="true" aria-controls="qrPanel">Display (read-only)</button>
+            <button type="button" role="tab" id="tabRemote" aria-selected="false" aria-controls="qrPanel">Remote (touch)</button>
           </div>
-          <div class="qr-stage">
-            <p id="qrRoleHint" style="margin:0;font-size:12.5px;color:var(--muted);">Read-only second screen</p>
-            <div class="qr-box" id="qrBox" aria-label="Example QR code"></div>
-            <p style="margin:0;font-size:11px;color:var(--muted);">Example QR pattern</p>
+
+          <div class="qr-panel" id="qrPanel" role="tabpanel" aria-labelledby="tabDisplay">
+            <div class="qr-box" id="qrBox" aria-label="Example QR code pattern"></div>
+            <div class="qr-info">
+              <h4 id="qrTitle">Read-only second screen</h4>
+              <p id="qrDesc">Mirror your script near the camera lens.</p>
+              <span class="qr-url" id="qrUrl">http://192.168.1.42:8770/#display?…</span>
+            </div>
           </div>
-          <p class="subtle-note">Use trusted Wi-Fi only. On a dual-monitor desk, you can also pop out a local <strong>Remote</strong> window without Wi-Fi.</p>
+
+          <p class="pairing-note">
+            Private LAN only · Pop-out local <strong>Remote</strong> window built in.
+          </p>
         </div>
 
-        <div class="remote-mock" aria-label="Pace Remote phone preview">
-          <div class="remote-head">
-            <span style="display:inline-flex;align-items:center;gap:7px;font:700 16px/1 var(--wordmark);">
-              <svg class="icon icon-mark" style="width:19px;height:19px;" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
-              </svg>
-              Pace Remote
-            </span>
-            <span style="font:600 11px/1 var(--font);color:var(--muted);background:var(--surface-2);padding:5px 9px;border-radius:999px;">Mic off</span>
-          </div>
-          <div class="remote-preview">
-            <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);">
-              <span>Current line</span><span style="color:var(--secondary);">Connected</span>
+        <div class="phone-frame" data-reveal data-delay="1" aria-label="Interactive Pace Remote phone preview">
+          <div class="phone-notch" aria-hidden="true"></div>
+          <div class="phone-screen">
+            <div class="remote-head">
+              <span class="remote-brand">
+                <svg class="icon icon-mark" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
+                </svg>
+                Pace Remote
+              </span>
+              <span class="remote-live-pill" id="remoteStatePill"><span class="dot dot-pulse"></span><span>LIVE</span></span>
             </div>
-            <div class="remote-text">… to the studio <span class="hl">broadcast.</span> Keep reading smoothly on camera.</div>
-            <div class="demo-meter" style="border-radius:999px;"><div class="demo-bar" style="width:42%;"></div></div>
+
+            <div class="remote-preview">
+              <div class="remote-meta-row">
+                <span>Current line</span>
+                <span style="color:var(--cobalt-secondary);" id="remoteSyncText">Synced · 12 ms</span>
+              </div>
+              <p class="remote-text" id="remoteLineText">…to the studio <span class="hl">broadcast.</span> Keep reading smoothly on camera.</p>
+              <div class="remote-bar-track"><div class="remote-bar-fill" id="remoteBarFill"></div></div>
+            </div>
+
+            <div class="ctrl-grid">
+              <button type="button" data-remote-act="up">↑ Line</button>
+              <button type="button" data-remote-act="down">↓ Line</button>
+              <button type="button" data-remote-act="top">Top</button>
+              <button type="button" data-remote-act="pause" id="remotePauseBtn">Pause</button>
+              <button type="button" data-remote-act="mirror">Mirror</button>
+              <button type="button" data-remote-act="auto">Auto</button>
+              <button type="button" data-remote-act="wpmDown">WPM −</button>
+              <button type="button" data-remote-act="wpmUp">WPM +</button>
+            </div>
+
+            <div class="remote-bottom">
+              <button type="button" data-remote-w="Lens">Lens</button>
+              <button type="button" data-remote-w="Studio">Studio</button>
+              <button type="button" data-remote-w="Wide" class="is-on">Wide</button>
+              <span class="remote-wpm" id="remoteWpm">150 WPM</span>
+            </div>
           </div>
-          <div class="ctrl-grid">
-            <span>↑ Line</span><span>↓ Line</span><span>↑ Para</span><span>↓ Para</span>
-            <span>Top</span><span class="dim">Pause</span><span>Focus</span><span class="dim">Stop Mic</span>
-            <span>Mirror</span><span>Flip</span><span>A−</span><span>A+</span>
-            <span>Auto</span><span>WPM −</span><span>WPM +</span><span>Read all</span>
-          </div>
-          <div class="remote-widths">
-            <span>Lens</span><span>Studio</span><span style="border-color:var(--accent);color:var(--accent);">Wide</span><span class="wpm-num">150</span>
-          </div>
+          <div class="phone-home" aria-hidden="true"></div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ==================== Shortcuts & Clickers ==================== -->
-  <section class="section" id="shortcuts">
+  <!-- ==================== Controls ==================== -->
+  <section class="section" id="controls">
     <div class="container">
-      <div class="section-head">
+      <div class="section-head" data-reveal>
         <p class="eyebrow">Controls</p>
-        <h2>Keyboard, clicker, or foot pedal.</h2>
-        <p class="section-sub">Clean defaults out of the box. Every action can be reassigned inside <strong>Settings</strong>.</p>
+        <h2>Keyboard, clicker, or <em>foot pedal.</em></h2>
+        <p class="section-sub">Remappable in <strong>Settings</strong>. <code>PageUp</code> / <code>PageDown</code> ready.</p>
       </div>
 
-      <div class="kbd-grid">
+      <div class="kbd-grid" data-reveal>
         <div class="kbd-row"><span>Mic / Auto stop</span><span class="kbd-keys"><kbd>Space</kbd></span></div>
-        <div class="kbd-row"><span>Auto-scroll</span><span class="kbd-keys"><kbd>P</kbd></span></div>
-        <div class="kbd-row"><span>Line</span><span class="kbd-keys"><kbd>↑</kbd><kbd>↓</kbd></span></div>
-        <div class="kbd-row"><span>Script</span><span class="kbd-keys"><kbd>S</kbd></span></div>
-        <div class="kbd-row"><span>Use script</span><span class="kbd-keys"><kbd>Ctrl+Enter</kbd></span></div>
+        <div class="kbd-row"><span>Move one line</span><span class="kbd-keys"><kbd>↑</kbd><kbd>↓</kbd></span></div>
         <div class="kbd-row"><span>Exit focus</span><span class="kbd-keys"><kbd>Esc</kbd></span></div>
       </div>
 
-      <details class="keybind-details">
-        <summary>Keybinds &amp; clickers (all 16 actions)</summary>
-        <p class="subtle-note" style="margin-top:6px;">Click an action in Pace to assign a key, presenter clicker, or foot pedal. <kbd>Esc</kbd> cancels.</p>
+      <details class="keybind-details" data-reveal>
+        <summary>
+          <span>View all 16 remappable actions</span>
+          <svg class="icon icon-sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
         <div class="kb-grid-full" id="keybindGrid"></div>
       </details>
     </div>
@@ -1466,105 +1996,65 @@ details.faq-item code {
   <section class="section" id="faq">
     <div class="container">
       <div class="faq-layout">
-        <div class="faq-aside">
+        <div class="faq-aside" data-reveal>
           <p class="eyebrow">FAQ</p>
           <h2>Common questions.</h2>
-          <p>Quick answers about the speech model, local storage, file formats, and compatibility.</p>
+          <p>Quick answers on privacy, formats, and setup.</p>
         </div>
 
-        <div class="faq-list">
-        <details class="faq-item" open>
-          <summary>Which speech model does Pace use?</summary>
-          <p>Pace uses the bundled <strong>sherpa-onnx Streaming Zipformer (English, int8)</strong> model. It runs directly on your CPU—no cloud transcription, no API key, and no extra download after installing.</p>
-        </details>
+        <div class="faq-list" data-reveal data-delay="1">
+          <details class="faq-item" open>
+            <summary>Does Pace send my voice or scripts anywhere?</summary>
+            <p>No. The bundled <strong>sherpa-onnx Streaming Zipformer (int8)</strong> runs strictly on your CPU over loopback (<code>127.0.0.1</code>)—nothing is saved or uploaded.</p>
+          </details>
 
-        <details class="faq-item">
-          <summary>Does Pace send my voice or scripts anywhere?</summary>
-          <p>No. Microphone audio stays strictly on your PC and is never saved to disk or uploaded. Practice recordings stay in your browser memory until you click Download or Discard.</p>
-        </details>
+          <details class="faq-item">
+            <summary>Is it free? Do I need an account?</summary>
+            <p>Yes — completely free and open source, with no login or usage cap.</p>
+          </details>
 
-        <details class="faq-item">
-          <summary>Is it really free? Do I need an account?</summary>
-          <p>Yes. Pace is completely free and open source for everyone. There is no account, no subscription, and no usage limit.</p>
-        </details>
+          <details class="faq-item">
+            <summary>What file formats are supported?</summary>
+            <p>Import <code>.docx</code>, <code>.pdf</code>, <code>.md</code>, <code>.srt</code>, and <code>.txt</code>. Export as Markdown (<code>.md</code>).</p>
+          </details>
 
-        <details class="faq-item">
-          <summary>What file formats can I import and export?</summary>
-          <p>You can import <code>.docx</code>, <code>.pdf</code>, <code>.md</code>, <code>.srt</code>, and <code>.txt</code> files straight into Pace (or drag and drop them onto the window). You can export your scripts anytime as Markdown (<code>.md</code>).</p>
-        </details>
-
-        <details class="faq-item">
-          <summary>Are my scripts saved permanently?</summary>
-          <p>Yes. Saved scripts live permanently in your local Library on your PC, organized into folders. You can search, edit, duplicate, or delete them whenever you need—and uninstalling Pace leaves your saved library untouched.</p>
-        </details>
-
-        <details class="faq-item">
-          <summary>Can I use a phone, tablet, clicker, or foot pedal?</summary>
-          <p>Yes. Scan the QR code inside <strong>Wireless</strong> to pair a phone or tablet on your trusted Wi-Fi as a read-only Display or touch Remote. Presentation clickers and USB foot pedals can be mapped under <strong>Keybinds &amp; clickers</strong> in Settings.</p>
-        </details>
-
-        <details class="faq-item">
-          <summary>What do I need to run Pace on Windows?</summary>
-          <p>Windows 10 or Windows 11 (x64) with Microsoft Edge WebView2 Runtime (already included on Windows 11 and most Windows 10 systems). The installer needs no admin prompt. Because it is not yet code-signed, Windows SmartScreen may show an <em>Unknown publisher</em> prompt—click <strong>More info → Run anyway</strong>.</p>
-        </details>
-      </div>
+          <details class="faq-item" id="smartscreen-faq">
+            <summary>Windows requirements &amp; SmartScreen prompt?</summary>
+            <p>Windows 10 / 11 (x64) with WebView2, no admin prompt. Because v1.0.0 is unsigned, click <strong>More info → Run anyway</strong> if SmartScreen appears.</p>
+          </details>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- ==================== Open Source Closing CTA ==================== -->
-  <section class="cta-band" id="get-pace">
-    <div class="container">
-      <p class="eyebrow">Open Source</p>
-      <h2>Free for everyone.<br>Run it on your machine.</h2>
-      <p>Download the Windows installer directly, or grab the source code on GitHub.</p>
-      <div class="hero-ctas">
+  <!-- ==================== Closing CTA (Full-Bleed Cobalt Slate) ==================== -->
+  <section class="cta-band band-dark" id="get-pace">
+    <div class="container" data-reveal>
+      <p class="eyebrow">Open Source · v1.0.0</p>
+      <h2>Free for everyone.<br><em>Run it</em> on your machine.</h2>
+      <div class="hero-ctas" style="margin-top:26px;">
         <a href="https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe" class="btn btn-primary">
           <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
           Download for Windows
         </a>
         <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener" class="btn btn-secondary">View on GitHub</a>
       </div>
-      <p class="subtle-note" style="margin-top:16px;">100% offline · Audio never saved</p>
+      <p class="cta-note">Unsigned v1.0.0 · If SmartScreen appears, click <strong>More info → Run anyway</strong>.</p>
     </div>
   </section>
 </main>
-
-<!-- ==================== Footer ==================== -->
-<footer class="site-footer">
-  <div class="container footer-inner">
-    <span style="display:inline-flex;align-items:center;gap:8px;">
-      <svg class="icon icon-mark" style="width:18px;height:18px;" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
-      </svg>
-      <strong style="color:var(--text);">Pace</strong> · Free &amp; open-source teleprompter for Windows
-    </span>
-    <span style="display:inline-flex;gap:16px;flex-wrap:wrap;">
-      <a href="#voice">Voice</a>
-      <a href="#studio">Studio</a>
-      <a href="#wireless">Wireless</a>
-      <a href="#shortcuts">Controls</a>
-      <a href="#faq">FAQ</a>
-      <a href="https://github.com/Ujjaval0/pace-windows" target="_blank" rel="noopener">GitHub</a>
-    </span>
-  </div>
-</footer>
 
 <script>
 (() => {
   'use strict';
 
-  /* 0. Floating Navbar Scroll State, Mobile Drawer & Active Section Spy */
+  /* 0. Sticky Header, Mobile Drawer, Scroll Spy & Reveal Animations */
   const siteHeader = document.getElementById('siteHeader');
   const navToggle = document.getElementById('navToggle');
   const mobileNav = document.getElementById('mobileNav');
-  const desktopNavLinks = Array.from(document.querySelectorAll('.site-nav a[href^="#"]'));
-  const mobileNavLinks = Array.from(document.querySelectorAll('.mobile-nav a[href^="#"]'));
-  const allSectionLinks = [...desktopNavLinks, ...mobileNavLinks];
+  const allSectionLinks = Array.from(document.querySelectorAll('.site-nav a[href^="#"], .mobile-nav a[href^="#"]'));
 
-  function updateHeaderScroll() {
-    siteHeader.classList.toggle('scrolled', window.scrollY > 18);
-  }
+  const updateHeaderScroll = () => siteHeader.classList.toggle('scrolled', window.scrollY > 12);
   window.addEventListener('scroll', updateHeaderScroll, { passive: true });
   updateHeaderScroll();
 
@@ -1579,49 +2069,82 @@ details.faq-item code {
     if (mobileNav.classList.contains('open') && !siteHeader.contains(e.target)) setMobileMenu(false);
   });
 
-  const sections = ['voice', 'studio', 'wireless', 'shortcuts', 'faq']
-    .map((id) => document.getElementById(id))
-    .filter(Boolean);
-  if ('IntersectionObserver' in window && sections.length) {
+  const revealEls = Array.from(document.querySelectorAll('[data-reveal]'));
+  function revealVisible() {
+    const vh = window.innerHeight || 800;
+    revealEls.forEach((el) => {
+      if (el.classList.contains('in-view')) return;
+      const r = el.getBoundingClientRect();
+      if (r.top < vh + 120 && r.bottom > -120) el.classList.add('in-view');
+    });
+  }
+  if ('IntersectionObserver' in window) {
+    const sections = ['voice', 'studio', 'wireless', 'controls', 'faq']
+      .map((id) => document.getElementById(id)).filter(Boolean);
     const spy = new IntersectionObserver((entries) => {
       const visible = entries.filter((en) => en.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio);
       if (!visible.length) return;
       const activeId = '#' + visible[0].target.id;
       allSectionLinks.forEach((a) => a.classList.toggle('is-active', a.getAttribute('href') === activeId));
-    }, { rootMargin: '-28% 0px -56% 0px', threshold: [0.1, 0.35, 0.6] });
+    }, { rootMargin: '-26% 0px -56% 0px', threshold: [0.08, 0.3, 0.6] });
     sections.forEach((sec) => spy.observe(sec));
+
+    const revealer = new IntersectionObserver((entries) => {
+      entries.forEach((en) => {
+        if (en.isIntersecting) {
+          en.target.classList.add('in-view');
+          revealer.unobserve(en.target);
+        }
+      });
+    }, { rootMargin: '120px 0px 120px 0px', threshold: 0 });
+    revealEls.forEach((el) => revealer.observe(el));
+    window.addEventListener('scroll', revealVisible, { passive: true });
+    window.addEventListener('hashchange', () => setTimeout(revealVisible, 60));
+    revealVisible();
+    setTimeout(() => revealEls.forEach((el) => el.classList.add('in-view')), 900);
+  } else {
+    revealEls.forEach((el) => el.classList.add('in-view'));
   }
 
-  /* 1. Interactive Pace Window Preview */
-  const SAMPLE_SCRIPT = [
-    'HOST: Welcome back. Tonight we are using **Pace** — a local teleprompter that moves with your voice.',
-    '[PAUSE 2s]',
-    'Read naturally. Pause to breathe or glance at your notes. The line waits right where you stopped.',
-    '---',
-    'Try saying “Prompter, top” in the app, or toggle **Paper** and **Cobalt** right in the toolbar above.'
-  ];
+  /* 1. Interactive Pace Window Preview (Pause-aware + Ad-lib + 2 Scripts + True Marker Sync) */
+  const SCRIPTS = {
+    keynote: [
+      'HOST: Welcome back. Tonight we are using **Pace** — an offline teleprompter that moves with your voice.',
+      'Slow down. Take a breath. [PAUSE 2s] Notice how the reading line holds steady and never rushes you.',
+      'Go off script whenever you like — Pace widens its search window and locks right back on.'
+    ],
+    podcast: [
+      'INTRO: You are listening to Episode 12. Today we talk about building **local-first** tools for creators.',
+      'No subscriptions, no logins. [PAUSE 2s] Just your microphone, your script, and complete privacy on your PC.',
+      'Hit **Cobalt** in the toolbar to preview our dark studio theme for low-light rooms.'
+    ]
+  };
 
   const demoShell = document.getElementById('demoShell');
   const demoStage = document.getElementById('demoStage');
   const demoCopy = document.getElementById('demoCopy');
+  const demoMarker = document.getElementById('demoMarker');
   const demoBar = document.getElementById('demoBar');
   const demoToast = document.getElementById('demoToast');
   const demoStatus = document.getElementById('demoStatus');
   const demoStatusText = document.getElementById('demoStatusText');
   const demoDot = document.getElementById('demoDot');
-  const micLevelFill = document.getElementById('micLevelFill');
+  const waveBars = Array.from(document.querySelectorAll('#waveMini i'));
   const simVoiceBtn = document.getElementById('simVoiceBtn');
   const simVoiceLabel = document.getElementById('simVoiceLabel');
   const simAutoBtn = document.getElementById('simAutoBtn');
   const readAllBtn = document.getElementById('readAllBtn');
   const sizeVal = document.getElementById('sizeVal');
 
-  const wordEls = [];
+  let activeScript = 'keynote';
+  const items = []; // { el, type: 'word' | 'cue', text }
   let currentIdx = 0;
-  let demoSize = 36;
+  let demoSize = 32;
   let voiceOn = false;
+  let isPausedCue = false;
   let autoOn = false;
   let voiceTimer = null;
+  let waveTimer = null;
   let autoRaf = null;
   let autoLast = 0;
   let toastTimer = null;
@@ -1630,19 +2153,18 @@ details.faq-item code {
     demoToast.textContent = msg;
     demoToast.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => demoToast.classList.remove('show'), 1600);
+    toastTimer = setTimeout(() => demoToast.classList.remove('show'), 1800);
   }
 
-  function renderScript() {
+  function renderScript(key) {
+    activeScript = key;
+    stopVoice();
+    stopAuto();
     demoCopy.innerHTML = '';
-    wordEls.length = 0;
-    SAMPLE_SCRIPT.forEach((raw) => {
-      if (/^(-{3,}|\*{3,})$/.test(raw.trim())) {
-        const hr = document.createElement('hr');
-        hr.className = 'script-divider';
-        demoCopy.appendChild(hr);
-        return;
-      }
+    items.length = 0;
+    currentIdx = 0;
+
+    SCRIPTS[key].forEach((raw) => {
       const p = document.createElement('p');
       let rest = raw;
       const spkMatch = rest.match(/^([A-Z][A-Z0-9 _-]{1,23}):\s*/);
@@ -1659,6 +2181,7 @@ details.faq-item code {
           const cue = document.createElement('span');
           cue.className = 'cue';
           cue.textContent = part.slice(1, -1);
+          items.push({ el: cue, type: 'cue', text: part });
           p.appendChild(cue);
           return;
         }
@@ -1669,46 +2192,86 @@ details.faq-item code {
           if (/^\s+$/.test(tok)) p.appendChild(document.createTextNode(tok));
           else {
             const w = document.createElement('span');
-            const idx = wordEls.length;
+            const idx = items.length;
             w.className = isBold ? 'w emph' : 'w';
             w.textContent = tok;
             w.addEventListener('click', () => {
               currentIdx = idx;
+              isPausedCue = false;
+              demoShell.classList.remove('is-paused');
               updateHighlight(true);
             });
-            wordEls.push(w);
+            items.push({ el: w, type: 'word', text: tok });
             p.appendChild(w);
           }
         });
       });
       demoCopy.appendChild(p);
     });
+
+    demoStage.scrollTop = 0;
+    requestAnimationFrame(() => updateHighlight(false));
   }
 
-  function updateHighlight(scrollToWord = false) {
-    if (!wordEls.length) return;
-    currentIdx = Math.max(0, Math.min(currentIdx, wordEls.length - 1));
-    const curEl = wordEls[currentIdx];
+  function syncMarker() {
+    if (!items.length || demoShell.classList.contains('read-all')) return;
+    const cur = items[currentIdx].el;
+    const stageRect = demoStage.getBoundingClientRect();
+    const curRect = cur.getBoundingClientRect();
+    const relTop = curRect.top - stageRect.top + curRect.height * 0.5;
+    const clamped = Math.max(28, Math.min(stageRect.height - 28, relTop));
+    demoMarker.style.top = `${clamped.toFixed(1)}px`;
+  }
+
+  function updateHighlight(scrollToItem = false) {
+    if (!items.length) return;
+    currentIdx = Math.max(0, Math.min(currentIdx, items.length - 1));
+    const curEl = items[currentIdx].el;
     const curTop = curEl.offsetTop;
-    wordEls.forEach((el, i) => {
-      el.classList.toggle('past', i < currentIdx);
-      el.classList.toggle('now', i === currentIdx);
-      el.classList.toggle('curline', Math.abs(el.offsetTop - curTop) < 16);
+
+    items.forEach((it, i) => {
+      if (it.type === 'cue') {
+        it.el.classList.toggle('is-waiting', i === currentIdx && isPausedCue);
+        return;
+      }
+      it.el.classList.toggle('past', i < currentIdx);
+      it.el.classList.toggle('now', i === currentIdx);
+      it.el.classList.toggle('curline', Math.abs(it.el.getBoundingClientRect().top - curEl.getBoundingClientRect().top) < 18);
     });
-    demoBar.style.width = `${(wordEls.length > 1 ? (currentIdx / (wordEls.length - 1)) * 100 : 0).toFixed(1)}%`;
-    if (scrollToWord && !demoShell.classList.contains('read-all')) {
-      const target = curTop - demoStage.clientHeight * 0.35 + curEl.offsetHeight * 0.5;
+
+    demoBar.style.width = `${(items.length > 1 ? (currentIdx / (items.length - 1)) * 100 : 0).toFixed(1)}%`;
+
+    if (scrollToItem && !demoShell.classList.contains('read-all')) {
+      const target = curTop - demoStage.clientHeight * 0.34 + curEl.offsetHeight * 0.5;
       demoStage.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+      setTimeout(syncMarker, 160);
+      setTimeout(syncMarker, 340);
+    } else {
+      syncMarker();
     }
   }
 
-  function updateStatusUI() {
+  demoStage.addEventListener('scroll', syncMarker, { passive: true });
+  window.addEventListener('resize', () => syncMarker());
+
+  function updateStatusUI(customMsg, customClass) {
     demoStatus.className = 'status-chip';
     demoDot.className = 'dot';
-    if (voiceOn) {
+    demoShell.classList.toggle('is-listening', voiceOn && !isPausedCue);
+    demoShell.classList.toggle('is-paused', isPausedCue);
+
+    if (customMsg) {
+      demoStatus.classList.add(customClass || 'paused');
+      demoDot.classList.add('dot-pulse');
+      demoStatusText.textContent = customMsg;
+    } else if (isPausedCue) {
+      demoStatus.classList.add('paused');
+      demoDot.classList.add('dot-pulse');
+      demoStatusText.textContent = 'Paused — waiting for your voice';
+    } else if (voiceOn) {
       demoStatus.classList.add('live');
       demoDot.classList.add('dot-pulse');
-      demoStatusText.textContent = 'Listening (preview)';
+      demoStatusText.textContent = 'Listening (simulation)';
     } else if (autoOn) {
       demoStatus.classList.add('auto');
       demoStatusText.textContent = 'Auto-scroll';
@@ -1717,29 +2280,65 @@ details.faq-item code {
     }
   }
 
+  function animateWave() {
+    if (!voiceOn) {
+      waveBars.forEach((b) => (b.style.height = '4px'));
+      return;
+    }
+    if (!isPausedCue) {
+      waveBars.forEach((b) => {
+        b.style.height = `${4 + Math.round(Math.random() * 10)}px`;
+      });
+    }
+    waveTimer = setTimeout(animateWave, 110);
+  }
+
   function stopVoice() {
     voiceOn = false;
+    isPausedCue = false;
     clearTimeout(voiceTimer);
-    micLevelFill.style.width = '0%';
+    clearTimeout(waveTimer);
+    waveBars.forEach((b) => (b.style.height = '4px'));
     simVoiceBtn.classList.remove('is-live');
     simVoiceBtn.setAttribute('aria-pressed', 'false');
     simVoiceLabel.textContent = 'Start mic';
     updateStatusUI();
+    updateHighlight(false);
   }
 
   function stepVoice() {
     if (!voiceOn) return;
-    if (currentIdx >= wordEls.length - 1) {
+    if (currentIdx >= items.length - 1) {
       stopVoice();
-      showToast('End of script');
+      showToast('End of sample script');
       return;
     }
-    const t = wordEls[currentIdx].textContent || '';
-    const extra = /[.?!]$/.test(t) ? 250 : /[,—;:]$/.test(t) ? 120 : 0;
-    micLevelFill.style.width = `${36 + Math.round(Math.random() * 55)}%`;
-    currentIdx += 1;
+
+    const nextIdx = currentIdx + 1;
+    const nextItem = items[nextIdx];
+
+    if (nextItem && nextItem.type === 'cue') {
+      currentIdx = nextIdx;
+      isPausedCue = true;
+      updateStatusUI();
+      updateHighlight(true);
+      showToast('Holding for [PAUSE 2s]…');
+      voiceTimer = setTimeout(() => {
+        if (!voiceOn) return;
+        isPausedCue = false;
+        currentIdx = Math.min(items.length - 1, currentIdx + 1);
+        updateStatusUI();
+        updateHighlight(true);
+        voiceTimer = setTimeout(stepVoice, 300);
+      }, 1750);
+      return;
+    }
+
+    const curText = items[currentIdx].text || '';
+    const extra = /[.?!]$/.test(curText) ? 260 : /[,—;:]$/.test(curText) ? 130 : 0;
+    currentIdx = nextIdx;
     updateHighlight(true);
-    voiceTimer = setTimeout(stepVoice, 340 + extra);
+    voiceTimer = setTimeout(stepVoice, 285 + extra);
   }
 
   function stopAuto() {
@@ -1755,7 +2354,7 @@ details.faq-item code {
     const dt = (ts - autoLast) / 1000;
     autoLast = ts;
     if (!demoShell.classList.contains('read-all')) {
-      demoStage.scrollTop += 44 * dt;
+      demoStage.scrollTop += 38 * dt;
       const maxScroll = Math.max(1, demoStage.scrollHeight - demoStage.clientHeight);
       demoBar.style.width = `${Math.min(100, (demoStage.scrollTop / maxScroll) * 100).toFixed(1)}%`;
       if (demoStage.scrollTop >= maxScroll - 2) { stopAuto(); return; }
@@ -1763,31 +2362,23 @@ details.faq-item code {
     autoRaf = requestAnimationFrame(autoTick);
   }
 
-  document.querySelectorAll('[data-preview-theme-btn]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const theme = btn.dataset.previewThemeBtn;
-      demoShell.dataset.previewTheme = theme;
-      document.querySelectorAll('[data-preview-theme-btn]').forEach((b) => {
-        b.setAttribute('aria-pressed', String(b === btn));
-      });
-      showToast(theme === 'cobalt' ? 'Cobalt Slate' : 'Warm Paper');
-    });
-  });
-
   simVoiceBtn.addEventListener('click', () => {
     if (voiceOn) stopVoice();
     else {
       stopAuto();
-      if (currentIdx >= wordEls.length - 1) currentIdx = 0;
+      if (currentIdx >= items.length - 1) currentIdx = 0;
       voiceOn = true;
+      isPausedCue = false;
       simVoiceBtn.classList.add('is-live');
       simVoiceBtn.setAttribute('aria-pressed', 'true');
       simVoiceLabel.textContent = 'Stop mic';
       updateStatusUI();
       updateHighlight(true);
-      voiceTimer = setTimeout(stepVoice, 260);
+      animateWave();
+      voiceTimer = setTimeout(stepVoice, 280);
     }
   });
+
   simAutoBtn.addEventListener('click', () => {
     if (autoOn) stopAuto();
     else {
@@ -1812,20 +2403,22 @@ details.faq-item code {
       document.querySelectorAll('[data-width]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
       btn.setAttribute('aria-pressed', 'true');
       demoCopy.style.setProperty('--demo-col', btn.dataset.width);
-      setTimeout(() => updateHighlight(false), 180);
+      setTimeout(() => updateHighlight(false), 210);
     });
   });
 
   function setDemoSize(next) {
-    demoSize = Math.max(24, Math.min(52, next));
+    demoSize = Math.max(22, Math.min(46, next));
     demoCopy.style.setProperty('--demo-size', `${demoSize}px`);
     sizeVal.textContent = String(demoSize);
+    setTimeout(syncMarker, 130);
   }
-  document.getElementById('sizeDownBtn').addEventListener('click', () => setDemoSize(demoSize - 4));
-  document.getElementById('sizeUpBtn').addEventListener('click', () => setDemoSize(demoSize + 4));
+  document.getElementById('sizeDownBtn').addEventListener('click', () => setDemoSize(demoSize - 3));
+  document.getElementById('sizeUpBtn').addEventListener('click', () => setDemoSize(demoSize + 3));
   document.getElementById('demoResetBtn').addEventListener('click', () => {
     stopVoice(); stopAuto(); currentIdx = 0;
-    updateHighlight(true);
+    demoStage.scrollTo({ top: 0, behavior: 'smooth' });
+    updateHighlight(false);
     showToast('Back to top');
   });
   document.getElementById('demoFocusBtn').addEventListener('click', () => demoShell.classList.add('is-focus'));
@@ -1834,15 +2427,68 @@ details.faq-item code {
     if (e.key === 'Escape' && demoShell.classList.contains('is-focus')) demoShell.classList.remove('is-focus');
   });
 
-  renderScript();
-  updateHighlight(false);
-  updateStatusUI();
+  renderScript('keynote');
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => { updateHighlight(false); syncMarker(); });
+  }
 
-  /* 2. Wireless QR Toggle (Example Pattern) */
+  /* 2. Studio: Interactive Camera Layouts & Mirror */
+  const camStage = document.getElementById('camStage');
+  const camFeed = document.getElementById('camFeed');
+  const camMirrorBtn = document.getElementById('camMirrorBtn');
+  const camMirrorBadge = document.getElementById('camMirrorBadge');
+
+  document.querySelectorAll('[data-cam-layout]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-cam-layout]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      camStage.dataset.layout = btn.dataset.camLayout;
+    });
+  });
+  camMirrorBtn.addEventListener('click', () => {
+    const next = !camFeed.classList.contains('is-mirrored');
+    camFeed.classList.toggle('is-mirrored', next);
+    camMirrorBtn.setAttribute('aria-pressed', String(next));
+    camMirrorBadge.textContent = next ? 'Mirrored' : 'Normal';
+  });
+
+  /* 3. Studio: Interactive 6-line Voice Calibration */
+  const CAL_LINES = [
+    '“Welcome to your studio broadcast.”',
+    '“Read clearly at your comfortable pace.”',
+    '“Pause gently between complex phrases.”',
+    '“Numbers and product names stay sharp.”',
+    '“Local tuning adapts to your voice.”',
+    '“All set — calibration saved on your PC.”'
+  ];
+  let calIdx = 0;
+  const calQuote = document.getElementById('calQuote');
+  const calProgress = document.getElementById('calProgress');
+  const calCount = document.getElementById('calCount');
+  const calNextBtn = document.getElementById('calNextBtn');
+
+  function renderCal() {
+    calQuote.textContent = CAL_LINES[calIdx];
+    const bars = Array.from(calProgress.children);
+    bars.forEach((b, i) => {
+      b.className = i < calIdx ? 'done' : i === calIdx ? (calIdx === 5 ? 'done' : 'cur') : '';
+    });
+    calCount.textContent = calIdx === 5 ? 'Complete · Saved locally ✓' : `Line ${calIdx + 1} of 6`;
+    calCount.style.color = calIdx === 5 ? 'var(--secondary)' : 'var(--muted)';
+    calNextBtn.textContent = calIdx === 5 ? 'Restart' : 'Read next line →';
+  }
+  calNextBtn.addEventListener('click', () => {
+    calIdx = (calIdx + 1) % CAL_LINES.length;
+    renderCal();
+  });
+
+  /* 4. Wireless: QR Toggle + Live Interactive Phone Remote */
   const tabDisplay = document.getElementById('tabDisplay');
   const tabRemote = document.getElementById('tabRemote');
+  const qrPanel = document.getElementById('qrPanel');
   const qrBox = document.getElementById('qrBox');
-  const qrRoleHint = document.getElementById('qrRoleHint');
+  const qrTitle = document.getElementById('qrTitle');
+  const qrDesc = document.getElementById('qrDesc');
+  const qrUrl = document.getElementById('qrUrl');
 
   function drawQR(seedStr) {
     let seed = 0;
@@ -1860,22 +2506,75 @@ details.faq-item code {
         let on = false;
         if (isFinder(r, c)) on = finderBit(r, c);
         else { seed = (seed * 1664525 + 1013904223) >>> 0; on = (seed & 0x3) !== 0 && ((seed >>> 4) & 1) === 1; }
-        if (on) rects += `<rect x="${c}" y="${r}" width="1" height="1" rx="0.15" fill="#18181b"/>`;
+        if (on) rects += `<rect x="${c}" y="${r}" width="1" height="1" rx="0.16" fill="#0c1119"/>`;
       }
     }
-    qrBox.innerHTML = `<svg viewBox="0 0 ${n} ${n}" width="118" height="118" aria-hidden="true">${rects}</svg>`;
+    qrBox.innerHTML = `<svg viewBox="0 0 ${n} ${n}" width="108" height="108" aria-hidden="true">${rects}</svg>`;
   }
+
   function setQrMode(mode) {
-    tabDisplay.setAttribute('aria-selected', String(mode === 'display'));
-    tabRemote.setAttribute('aria-selected', String(mode === 'remote'));
-    qrRoleHint.textContent = mode === 'display' ? 'Read-only second screen' : 'Touch remote with controls & script editor';
+    const isDisplay = mode === 'display';
+    tabDisplay.setAttribute('aria-selected', String(isDisplay));
+    tabRemote.setAttribute('aria-selected', String(!isDisplay));
+    qrPanel.setAttribute('aria-labelledby', isDisplay ? 'tabDisplay' : 'tabRemote');
+    qrTitle.textContent = isDisplay ? 'Read-only second screen' : 'Touch controller & script editor';
+    qrDesc.textContent = isDisplay
+      ? 'Mirror your script near the camera lens.'
+      : 'Control Pace or edit scripts from your phone.';
+    qrUrl.textContent = isDisplay ? 'http://192.168.1.42:8770/#display?…' : 'http://192.168.1.42:8770/#remote?…';
     drawQR(mode);
   }
   tabDisplay.addEventListener('click', () => setQrMode('display'));
   tabRemote.addEventListener('click', () => setQrMode('remote'));
   setQrMode('display');
 
-  /* 3. Remappable Keybinds List (matches Pace KEYBIND_LABELS in public/pace.js) */
+  const REMOTE_LINES = [
+    { html: 'Welcome back to the <span class="hl">studio.</span> Every word runs locally on your PC.', pct: 18 },
+    { html: '…to the studio <span class="hl">broadcast.</span> Keep reading smoothly on camera.', pct: 44 },
+    { html: 'Pause whenever you <span class="hl">breathe</span> — your line waits patiently.', pct: 71 },
+    { html: 'Wrap with a crisp <span class="hl">takeaway</span> and stop recording cleanly.', pct: 95 }
+  ];
+  let rIdx = 1, rWpm = 150, rPaused = false, rMirror = false, rAuto = false;
+  const remoteLineText = document.getElementById('remoteLineText');
+  const remoteBarFill = document.getElementById('remoteBarFill');
+  const remoteWpm = document.getElementById('remoteWpm');
+  const remoteStatePill = document.getElementById('remoteStatePill');
+  const remotePauseBtn = document.getElementById('remotePauseBtn');
+
+  function renderRemote() {
+    remoteLineText.innerHTML = REMOTE_LINES[rIdx].html;
+    remoteBarFill.style.width = REMOTE_LINES[rIdx].pct + '%';
+    remoteWpm.textContent = `${rWpm} WPM`;
+    remoteStatePill.className = rPaused ? 'remote-live-pill is-paused' : 'remote-live-pill';
+    remoteStatePill.innerHTML = rPaused
+      ? '<span class="dot"></span><span>PAUSED</span>'
+      : rAuto
+        ? '<span class="dot dot-pulse"></span><span>AUTO</span>'
+        : '<span class="dot dot-pulse"></span><span>LIVE</span>';
+    remotePauseBtn.textContent = rPaused ? 'Resume' : 'Pause';
+    remotePauseBtn.classList.toggle('is-on', rPaused);
+  }
+  document.querySelectorAll('[data-remote-act]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const act = btn.dataset.remoteAct;
+      if (act === 'up') rIdx = Math.max(0, rIdx - 1);
+      if (act === 'down') rIdx = Math.min(REMOTE_LINES.length - 1, rIdx + 1);
+      if (act === 'top') rIdx = 0;
+      if (act === 'pause') rPaused = !rPaused;
+      if (act === 'mirror') { rMirror = !rMirror; btn.classList.toggle('is-on', rMirror); }
+      if (act === 'auto') { rAuto = !rAuto; if (rAuto) rPaused = false; btn.classList.toggle('is-on', rAuto); }
+      if (act === 'wpmDown') rWpm = Math.max(80, rWpm - 10);
+      if (act === 'wpmUp') rWpm = Math.min(260, rWpm + 10);
+      renderRemote();
+    });
+  });
+  document.querySelectorAll('[data-remote-w]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-remote-w]').forEach((b) => b.classList.toggle('is-on', b === btn));
+    });
+  });
+
+  /* 5. Remappable Keybinds List */
   const KEYBINDS = [
     ['Mic / Auto stop', 'Space'], ['Auto-scroll', 'P'], ['Line up', '↑'], ['Line down', '↓'],
     ['Paragraph up', null], ['Paragraph down', null], ['Back to top', null], ['Read all', 'R'],
