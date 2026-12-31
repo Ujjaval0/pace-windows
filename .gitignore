@@ -20,6 +20,9 @@ debug.log
 .aliases-*.tmp
 
 # Downloaded / local speech models (fetched by scripts/setup.ps1)
+tinyasr/*.tzf.gz
+tinyasr/*.onnx.gz
+tinyasr/*.dll
 sherpa-onnx-streaming-zipformer-en-2023-06-26/
 vosk-model-small-en-us-0.15/
 

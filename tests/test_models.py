@@ -49,15 +49,11 @@ def _http_req(
 def _create_fake_model_files(target: Path, *, bundled: bool = False) -> None:
     target.mkdir(parents=True, exist_ok=True)
     if bundled:
-        (target / paths.MODEL_TOKENS).write_text("<blk> 0\n", encoding="utf-8")
-        (target / paths.MODEL_ENCODER).write_bytes(b"enc")
-        (target / paths.MODEL_DECODER).write_bytes(b"dec")
-        (target / paths.MODEL_JOINER).write_bytes(b"joi")
+        (target / paths.MODEL_ASR_FILE).write_bytes(b"tzf")
+        (target / paths.MODEL_VAD_FILE).write_bytes(b"vad")
     else:
-        (target / "tokens.txt").write_text("<blk> 0\n", encoding="utf-8")
-        (target / "encoder-epoch-1.int8.onnx").write_bytes(b"enc")
-        (target / "decoder-epoch-1.onnx").write_bytes(b"dec")
-        (target / "joiner-epoch-1.int8.onnx").write_bytes(b"joi")
+        (target / "model.tzf.gz").write_bytes(b"tzf")
+        (target / paths.MODEL_VAD_FILE).write_bytes(b"vad")
 
 
 class ModelsUnitTest(unittest.TestCase):
@@ -65,9 +61,9 @@ class ModelsUnitTest(unittest.TestCase):
         self.assertIn("en", models.LANGUAGE_PACKS)
         en = models.LANGUAGE_PACKS["en"]
         self.assertTrue(en["bundled"])
-        self.assertEqual(en["modelName"], paths.MODEL_NAME)
+        self.assertEqual(en["modelName"], paths.MODEL_ASR_FILE)
         self.assertTrue(en["sha256Pinned"])
-        self.assertEqual(len(en["fileSha256"]), 4)
+        self.assertEqual(len(en["fileSha256"]), 2)
         for digest in en["fileSha256"].values():
             self.assertRegex(digest, r"^[0-9A-F]{64}$")
 
@@ -129,8 +125,8 @@ class ModelsUnitTest(unittest.TestCase):
                 self.assertEqual(pid2, "en")
                 self.assertEqual(pdir2, bundle_dir)
 
-                # Corrupt/stale config pointing to missing 'de' falls back to 'en'
-                (data_dir / "model_config.json").write_text('{"activeId":"de"}', encoding="utf-8")
+                # Corrupt/stale config pointing to missing 'hi' falls back to 'en'
+                (data_dir / "model_config.json").write_text('{"activeId":"hi"}', encoding="utf-8")
                 pid3, pdir3, _ = models.resolve_active_model_dir()
                 self.assertEqual(pid3, "en")
                 self.assertEqual(pdir3, bundle_dir)

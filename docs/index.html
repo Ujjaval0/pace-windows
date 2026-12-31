@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f6f3ed">
 <title>Pace — Offline voice-following teleprompter for Windows</title>
-<meta name="description" content="Free, open-source, offline voice-following teleprompter for Windows. Follows your natural speech locally with sherpa-onnx Streaming Zipformer. Zero cloud, zero accounts.">
+<meta name="description" content="Free, open-source, offline voice-following teleprompter for Windows. Follows your natural speech locally with Telegram TinyASR (INT4). Zero cloud, zero accounts.">
 <link rel="canonical" href="https://ujjaval0.github.io/pace-windows/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Pace — Offline voice-following teleprompter for Windows">
@@ -1593,7 +1593,7 @@ details.faq-item code {
 
       <p class="hero-spec-line">
         <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Windows 10 / 11 (x64)</span>
-        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>~77 MB · No admin prompt</span>
+        <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>~52 MB · No admin prompt</span>
         <a href="#smartscreen-faq"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>Unsigned build tip</a>
       </p>
 
@@ -1674,7 +1674,7 @@ details.faq-item code {
       <div class="section-head" data-reveal>
         <p class="eyebrow">Voice engine</p>
         <h2>Reads at your speed. <em>Never rushes.</em></h2>
-        <p class="section-sub">Offline speech recognition running on your CPU.</p>
+        <p class="section-sub">Compact INT4 speech recognition running entirely on your CPU.</p>
       </div>
 
       <div class="voice-rows">
@@ -1682,7 +1682,7 @@ details.faq-item code {
           <div class="voice-row-copy">
             <span class="voice-num">01 · OFFLINE TRACKING</span>
             <h3>Follows your voice, holds on pauses</h3>
-            <p>Runs over local loopback and waits steadily until you speak again.</p>
+            <p>Powered by Telegram TinyASR (~35 MB total with Silero VAD), running over local loopback and waiting steadily until you speak again.</p>
           </div>
           <div class="voice-art" aria-hidden="true">
             <div class="local-card">
@@ -1701,7 +1701,7 @@ details.faq-item code {
                 <i style="height:50%"></i><i style="height:30%"></i><i style="height:42%"></i><i style="height:24%"></i>
               </div>
               <div class="local-foot">
-                <span>Engine: <strong>sherpa-onnx Zipformer</strong></span>
+                <span>Engine: <strong>TinyASR (INT4)</strong></span>
                 <span>Network: <strong>Offline</strong></span>
               </div>
             </div>
@@ -2005,7 +2005,7 @@ details.faq-item code {
         <div class="faq-list" data-reveal data-delay="1">
           <details class="faq-item" open>
             <summary>Does Pace send my voice or scripts anywhere?</summary>
-            <p>No. The bundled <strong>sherpa-onnx Streaming Zipformer (int8)</strong> runs strictly on your CPU over loopback (<code>127.0.0.1</code>)—nothing is saved or uploaded.</p>
+            <p>No. The bundled <strong>Telegram TinyASR (INT4)</strong> model (~52 MB installer, including Silero VAD) runs strictly on your CPU over loopback (<code>127.0.0.1</code>)—nothing is saved or uploaded. It supports English, Russian, and Ukrainian out of the box, with optional language packs in Settings.</p>
           </details>
 
           <details class="faq-item">

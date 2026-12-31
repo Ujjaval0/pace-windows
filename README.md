@@ -2,7 +2,7 @@
 
 A free, offline voice-following teleprompter for Windows. It listens locally on your PC, waits when you pause, and never sends your audio or scripts to the cloud.
 
-English speech recognition runs offline with [sherpa-onnx Streaming Zipformer (int8)](https://github.com/k2-fsa/sherpa-onnx) — no account, API key, or internet connection required.
+Offline speech recognition runs on your CPU with [Telegram TinyASR (INT4)](https://huggingface.co/TelegramMessenger/TinyASR) (English, Russian, and Ukrainian bundled; no account, API key, or internet connection required).
 
 **[Website](https://ujjaval0.github.io/pace-windows/)** · **[Download `Pace-Setup.exe` (v1.0.0)](https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe)**
 
@@ -10,7 +10,7 @@ English speech recognition runs offline with [sherpa-onnx Streaming Zipformer (i
 
 ## Install (Recommended)
 
-1. Download **[Pace-Setup.exe](https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe)** (~77 MB).
+1. Download **[Pace-Setup.exe](https://github.com/Ujjaval0/pace-windows/releases/latest/download/Pace-Setup.exe)** (~52 MB).
 2. Run the installer. It installs per-user to `%LOCALAPPDATA%\Programs\Pace` (**no admin prompt required**).
    - *Note:* Because the installer is not yet code-signed, Windows SmartScreen may show an **Unknown publisher** warning — click **More info → Run anyway**.
 3. Launch **Pace** from the Start Menu.
@@ -99,7 +99,7 @@ Build the standalone app and Windows installer:
 
 ## Privacy & Security
 
-- **Local audio & data** — Microphone audio streams only over loopback (`127.0.0.1`) to sherpa-onnx and is never saved or uploaded. Scripts, WebView2 state, and voice aliases stay in `%APPDATA%\Pace` (preserved on uninstall).
+- **Local audio & data** — Microphone audio streams only over loopback (`127.0.0.1`) to TinyASR and is never saved or uploaded. Scripts, WebView2 state, and voice aliases stay in `%APPDATA%\Pace` (preserved on uninstall).
 - **Loopback isolation** — The main server validates `Host`/`Origin` headers and keeps `/voice`, `/cast`, and `/aliases` strictly off the LAN port.
 - **Separate Display & Remote tokens** — Display clients are enforced read-only server-side. Wireless traffic uses **local HTTP/WebSocket**, so use it only on trusted private Wi-Fi networks and stop sharing when finished.
 

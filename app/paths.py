@@ -5,11 +5,10 @@ import os
 import sys
 from pathlib import Path
 
-MODEL_NAME = "sherpa-onnx-streaming-zipformer-en-2023-06-26"
-MODEL_TOKENS = "tokens.txt"
-MODEL_ENCODER = "encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx"
-MODEL_DECODER = "decoder-epoch-99-avg-1-chunk-16-left-128.onnx"
-MODEL_JOINER = "joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx"
+MODEL_NAME = "tinyasr"
+MODEL_ASR_FILE = "en-ru-uk.tzf.gz"
+MODEL_VAD_FILE = "silero_vad.onnx.gz"
+MODEL_DLL_FILE = "tinyasr.dll"
 
 
 def resource_root() -> Path:
@@ -27,6 +26,16 @@ def public_dir() -> Path:
 def model_dir() -> Path:
     """Return the directory containing the local speech model."""
     return resource_root() / MODEL_NAME
+
+
+def tinyasr_dll_path() -> Path:
+    """Return the path to the bundled TinyASR native library."""
+    return model_dir() / MODEL_DLL_FILE
+
+
+def tinyasr_vad_path() -> Path:
+    """Return the path to the bundled Silero VAD model required by TinyASR."""
+    return model_dir() / MODEL_VAD_FILE
 
 
 def models_dir() -> Path:

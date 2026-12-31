@@ -32,10 +32,10 @@ from websockets.protocol import CONNECTING, Protocol
 
 if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from app import models, paths, scripts_store
+    from app import models, paths, scripts_store, tinyasr_engine
     from app.wireless import share
 else:
-    from . import models, paths, scripts_store
+    from . import models, paths, scripts_store, tinyasr_engine
     from .wireless import share
 
 
@@ -297,8 +297,8 @@ def build_csp(
     )
 
 
-def _load_speech_engine() -> tuple[object | None, _HotwordTokenizer | None, str | None]:
-    """Load active sherpa-onnx Streaming Zipformer model (falling back to bundled English)."""
+def _load_speech_engine() -> tuple[object | None, object | None, str | None]:
+    """Load active TinyASR INT4 model (falling back to bundled English/Russian/Ukrainian)."""
     if os.environ.get("PACE_NO_MODEL") == "1":
         models.set_loaded_pack_id(models.DEFAULT_PACK_ID)
         return None, None, "Speech model disabled (PACE_NO_MODEL=1)."
@@ -307,41 +307,37 @@ def _load_speech_engine() -> tuple[object | None, _HotwordTokenizer | None, str 
         return (
             None,
             None,
-            f"Streaming Zipformer model incomplete at {model_path}. "
+            f"TinyASR model incomplete at {model_path}. "
             "Run scripts/setup.ps1 to download it.",
         )
+    dll_path = paths.tinyasr_dll_path()
+    if not dll_path.is_file():
+        return (
+            None,
+            None,
+            f"TinyASR native library missing at {dll_path}. "
+            "Run scripts/setup.ps1 to build or install it.",
+        )
     try:
-        import sherpa_onnx  # type: ignore[import-untyped]
-
-        recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-            tokens=str(required["tokens"]),
-            encoder=str(required["encoder"]),
-            decoder=str(required["decoder"]),
-            joiner=str(required["joiner"]),
+        pack = models.LANGUAGE_PACKS.get(pack_id, models.LANGUAGE_PACKS[models.DEFAULT_PACK_ID])
+        lang = str(pack.get("lang") or "en")
+        beam = 4 if ASR_DECODING_METHOD == "modified_beam_search" else 1
+        recognizer = tinyasr_engine.TinyAsrRecognizer(
+            dll_path=dll_path,
+            asr_path=required["asr"],
+            vad_path=required["vad"],
+            lang=lang,
             num_threads=ASR_NUM_THREADS,
-            sample_rate=16000,
-            feature_dim=80,
-            decoding_method=ASR_DECODING_METHOD,
-            max_active_paths=4 if ASR_DECODING_METHOD == "modified_beam_search" else 1,
-            hotwords_score=1.8 if ASR_DECODING_METHOD == "modified_beam_search" else 0.0,
-            enable_endpoint_detection=True,
-            rule1_min_trailing_silence=1.6,
-            rule2_min_trailing_silence=0.45,
-            rule3_min_utterance_length=12.0,
-            provider="cpu",
+            beam=beam,
         )
-        # Warm up the ONNX Runtime session once so the first spoken word has no cold-start spike.
+        # Warm up a throwaway session once so the first spoken word has no cold-start spike.
         warmup_stream = recognizer.create_stream()
-        warmup_stream.accept_waveform(16000, [0.0] * 8000)
-        while recognizer.is_ready(warmup_stream):
-            recognizer.decode_stream(warmup_stream)
-        tokenizer = (
-            _HotwordTokenizer(required["tokens"])
-            if ASR_DECODING_METHOD == "modified_beam_search"
-            else None
-        )
+        try:
+            recognizer.accept_audio(warmup_stream, b"\x00\x00" * 5120)
+        finally:
+            recognizer.close_stream(warmup_stream)
         models.set_loaded_pack_id(pack_id)
-        return recognizer, tokenizer, None
+        return recognizer, None, None
     except Exception as exc:  # pragma: no cover - hardware/runtime specific
         return None, None, f"Could not load speech model: {exc}"
 
@@ -358,6 +354,9 @@ def _pcm16_to_floats(pcm_bytes: bytes) -> list[float]:
 
 
 def _accept_audio(recognizer, stream, pcm_bytes: bytes) -> tuple[bool, str]:
+    accept_fn = getattr(recognizer, "accept_audio", None)
+    if callable(accept_fn):
+        return accept_fn(stream, pcm_bytes)
     samples = _pcm16_to_floats(pcm_bytes)
     if samples:
         stream.accept_waveform(16000, samples)
@@ -992,6 +991,7 @@ async def run_server(
         pending_hotwords: list[str] | None = None
         wake = asyncio.Event()
         worker_task: asyncio.Task | None = None
+        stream = None
         try:
             default_hw = hw_tokenizer.encode_list([]) if hw_tokenizer is not None else ""
             stream = await loop.run_in_executor(
@@ -1114,6 +1114,13 @@ async def run_server(
                     await worker_task
                 except (asyncio.CancelledError, ConnectionClosed, TimeoutError, OSError):
                     pass
+            if stream is not None:
+                close_stream_fn = getattr(recognizer, "close_stream", None)
+                if callable(close_stream_fn):
+                    try:
+                        await loop.run_in_executor(executor, close_stream_fn, stream)
+                    except Exception:
+                        pass
             active_voice.discard(ws)
 
     async def _serve_loop() -> None:
@@ -1150,6 +1157,12 @@ async def run_server(
         await _serve_loop()
     finally:
         executor.shutdown(wait=True, cancel_futures=True)
+        close_fn = getattr(recognizer, "close", None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception:
+                pass
 
 
 def main() -> None:

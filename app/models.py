@@ -36,41 +36,40 @@ _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _LOCK = threading.RLock()
 _LOADED_PACK_ID = DEFAULT_PACK_ID
 
-# Official k2-fsa/sherpa-onnx streaming Zipformer model families.
-# Only bundled English carries verified SHA-256 hashes (matching scripts/setup.ps1).
-# Optional packs intentionally remain unpinned (downloadUrl=None, sha256=None) until
-# release archive hashes are independently pinned.
+# Official TelegramMessenger/TinyASR quantized INT4 model packs (.tzf.gz + Silero VAD).
+# Only the bundled English/Russian/Ukrainian pack carries verified SHA-256 hashes
+# (matching scripts/setup.ps1 and Hugging Face LFS metadata). Optional packs
+# intentionally remain unpinned (downloadUrl=None, sha256=None) until release
+# hashes are independently pinned.
 LANGUAGE_PACKS: dict[str, dict[str, Any]] = {
     "en": {
         "id": "en",
         "name": "English",
-        "label": "English (US)",
-        "modelName": paths.MODEL_NAME,
+        "label": "English (+ RU / UK · TinyASR)",
+        "lang": "en",
+        "modelName": paths.MODEL_ASR_FILE,
         "bundled": True,
-        "sizeMb": 70,
+        "sizeMb": 34,
         "downloadUrl": None,
         "sha256": None,
         "sha256Pinned": True,
         "files": {
-            "tokens": paths.MODEL_TOKENS,
-            "encoder": paths.MODEL_ENCODER,
-            "decoder": paths.MODEL_DECODER,
-            "joiner": paths.MODEL_JOINER,
+            "asr": paths.MODEL_ASR_FILE,
+            "vad": paths.MODEL_VAD_FILE,
         },
         "fileSha256": {
-            paths.MODEL_TOKENS: "49E3C2646595FD907228B3C6787069658F67B17377C60AEB8619C4551B2316FB",
-            paths.MODEL_ENCODER: "563FDE436D16CF7607CF408CD6B30909819D03162652EF389C2450CED3F45AC1",
-            paths.MODEL_DECODER: "7BF787F90B194B307E5A4AD6A34FADB4E748304C35F78A8D66358A05B13EE6EF",
-            paths.MODEL_JOINER: "D944208D660D67C8D72CD2ACAEAC971FA5CEB8C80E76C1968148846FEDD6E297",
+            paths.MODEL_ASR_FILE: "5215D4E6C90B9C119F1267862D83833BA5B6EA9C28C5DF4EBEFE4265E26F2F53",
+            paths.MODEL_VAD_FILE: "4F4FD094F7D05A852D037C5C190C91FD2C0B87047F4F788DA63AD7322E7FBC13",
         },
     },
-    "zh-en": {
-        "id": "zh-en",
-        "name": "Chinese + English",
-        "label": "Bilingual Chinese / English",
-        "modelName": "sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20",
+    "es": {
+        "id": "es",
+        "name": "Spanish + EN / IT / PT",
+        "label": "Spanish / English / Italian / Portuguese",
+        "lang": "es",
+        "modelName": "en-es-it-pt.tzf.gz",
         "bundled": False,
-        "sizeMb": 120,
+        "sizeMb": 31,
         "downloadUrl": None,
         "sha256": None,
         "sha256Pinned": False,
@@ -79,37 +78,40 @@ LANGUAGE_PACKS: dict[str, dict[str, Any]] = {
     },
     "fr": {
         "id": "fr",
-        "name": "French",
-        "label": "French (Français)",
-        "modelName": "sherpa-onnx-streaming-zipformer-fr-2023-04-14",
+        "name": "French + German",
+        "label": "French / German (Français · Deutsch)",
+        "lang": "fr",
+        "modelName": "fr-de.tzf.gz",
         "bundled": False,
-        "sizeMb": 70,
+        "sizeMb": 31,
         "downloadUrl": None,
         "sha256": None,
         "sha256Pinned": False,
         "files": None,
         "fileSha256": None,
     },
-    "de": {
-        "id": "de",
-        "name": "German",
-        "label": "German (Deutsch · Kroko)",
-        "modelName": "sherpa-onnx-streaming-zipformer-de-kroko-2025-08-06",
+    "hi": {
+        "id": "hi",
+        "name": "Hindi + MR / UR",
+        "label": "Hindi / Marathi / Urdu",
+        "lang": "hi",
+        "modelName": "hi-mr-ur.tzf.gz",
         "bundled": False,
-        "sizeMb": 70,
+        "sizeMb": 31,
         "downloadUrl": None,
         "sha256": None,
         "sha256Pinned": False,
         "files": None,
         "fileSha256": None,
     },
-    "es": {
-        "id": "es",
-        "name": "Spanish",
-        "label": "Spanish (Español · Kroko)",
-        "modelName": "sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06",
+    "zh": {
+        "id": "zh",
+        "name": "Chinese",
+        "label": "Chinese (中文)",
+        "lang": "zh",
+        "modelName": "zh.tzf.gz",
         "bundled": False,
-        "sizeMb": 70,
+        "sizeMb": 36,
         "downloadUrl": None,
         "sha256": None,
         "sha256Pinned": False,
@@ -156,14 +158,14 @@ def _safe_pack_dir(pack_id: str) -> Path | None:
 
 
 def find_pack_files(pack_dir: Path, pack: dict[str, Any]) -> dict[str, Path] | None:
-    """Return ``{tokens, encoder, decoder, joiner}`` Paths if complete, else None."""
+    """Return ``{asr, vad}`` Paths if a TinyASR model pack is complete, else None."""
     try:
         if not pack_dir.is_dir():
             return None
         explicit = pack.get("files")
         if isinstance(explicit, dict):
             found: dict[str, Path] = {}
-            for role in ("tokens", "encoder", "decoder", "joiner"):
+            for role in ("asr", "vad"):
                 fname = explicit.get(role)
                 if not fname:
                     return None
@@ -173,25 +175,37 @@ def find_pack_files(pack_dir: Path, pack: dict[str, Any]) -> dict[str, Path] | N
                 found[role] = fpath
             return found
 
-        # For manually installed optional packs, locate standard sherpa-onnx filenames
-        # inside the pack root (or a single nested directory).
+        # For manually installed optional packs, locate the .tzf(.gz) model inside
+        # the pack root (or a single nested directory) and reuse bundled Silero VAD
+        # if the pack folder does not ship its own copy.
+        expected_name = str(pack.get("modelName") or "").lower()
         search_dirs = [pack_dir]
         for child in pack_dir.iterdir():
             if child.is_dir():
                 search_dirs.append(child)
         for root in search_dirs:
-            tokens = root / "tokens.txt"
-            if not tokens.is_file():
+            candidates = sorted(
+                p for p in root.iterdir()
+                if p.is_file() and (
+                    p.name.lower().endswith(".tzf.gz") or p.name.lower().endswith(".tzf")
+                )
+            )
+            if not candidates:
                 continue
-            onnx_files = sorted(p for p in root.iterdir() if p.is_file() and p.suffix.lower() == ".onnx")
-            enc = next((p for p in onnx_files if "encoder" in p.name.lower() and "int8" in p.name.lower()), None)
-            enc = enc or next((p for p in onnx_files if "encoder" in p.name.lower()), None)
-            dec = next((p for p in onnx_files if "decoder" in p.name.lower() and "int8" not in p.name.lower()), None)
-            dec = dec or next((p for p in onnx_files if "decoder" in p.name.lower()), None)
-            joi = next((p for p in onnx_files if "joiner" in p.name.lower() and "int8" in p.name.lower()), None)
-            joi = joi or next((p for p in onnx_files if "joiner" in p.name.lower()), None)
-            if enc and dec and joi:
-                return {"tokens": tokens, "encoder": enc, "decoder": dec, "joiner": joi}
+            asr = next((p for p in candidates if p.name.lower() == expected_name), None) or candidates[0]
+            vad = next(
+                (
+                    p for p in (root / paths.MODEL_VAD_FILE, root / "silero_vad.onnx")
+                    if p.is_file()
+                ),
+                None,
+            )
+            if vad is None:
+                bundled_vad = paths.tinyasr_vad_path()
+                if bundled_vad.is_file():
+                    vad = bundled_vad
+            if vad is not None:
+                return {"asr": asr, "vad": vad}
         return None
     except (PermissionError, OSError):
         return None
@@ -506,7 +520,7 @@ def install_pack(pack_id: str) -> dict[str, Any]:
         _download_verified_archive(str(url), sha256, archive_path)
         safe_extract_tar_or_zip(archive_path, stage_dir)
         if find_pack_files(stage_dir, pack) is None:
-            raise ValueError("Downloaded archive is missing required sherpa-onnx model files")
+            raise ValueError("Downloaded archive is missing required TinyASR model files")
         with _LOCK:
             backup_dir: Path | None = None
             if dest_dir.exists():

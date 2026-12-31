@@ -28,14 +28,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "Failed to install Python dependencies."
 }
 
-$ModelName = "sherpa-onnx-streaming-zipformer-en-2023-06-26"
+$ModelName = "tinyasr"
 $ModelDir = Join-Path $Root $ModelName
-$BaseUrl = "https://huggingface.co/csukuangfj/$ModelName/resolve/main"
+$BaseUrl = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models"
 $ModelFiles = [ordered]@{
-    "tokens.txt"                                          = "49E3C2646595FD907228B3C6787069658F67B17377C60AEB8619C4551B2316FB"
-    "encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx"  = "563FDE436D16CF7607CF408CD6B30909819D03162652EF389C2450CED3F45AC1"
-    "decoder-epoch-99-avg-1-chunk-16-left-128.onnx"       = "7BF787F90B194B307E5A4AD6A34FADB4E748304C35F78A8D66358A05B13EE6EF"
-    "joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx"   = "D944208D660D67C8D72CD2ACAEAC971FA5CEB8C80E76C1968148846FEDD6E297"
+    "en-ru-uk.tzf.gz"    = "5215D4E6C90B9C119F1267862D83833BA5B6EA9C28C5DF4EBEFE4265E26F2F53"
+    "silero_vad.onnx.gz" = "4F4FD094F7D05A852D037C5C190C91FD2C0B87047F4F788DA63AD7322E7FBC13"
 }
 
 New-Item -ItemType Directory -Force -Path $ModelDir | Out-Null
@@ -79,6 +77,55 @@ foreach ($FileName in $ModelFiles.Keys) {
     }
 }
 
+$DllPath = Join-Path $ModelDir "tinyasr.dll"
+if (-not (Test-Path $DllPath)) {
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        Write-Host "tinyasr.dll is missing and Rust (cargo) is not on PATH." -ForegroundColor Red
+        Write-Host "Install Rust (minimal profile) + MSVC Build Tools, then re-run .\scripts\setup.ps1."
+        exit 1
+    }
+    $TmpSrc = Join-Path ([IO.Path]::GetTempPath()) ("pace-tinyasr-build-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $TmpSrc | Out-Null
+    try {
+        function Fetch-GitHubDir([string]$ApiPath, [string]$LocalDir) {
+            New-Item -ItemType Directory -Force -Path $LocalDir | Out-Null
+            $Items = Invoke-RestMethod -Uri "https://api.github.com/repos/dkaraush/tinyasr/contents/$ApiPath" -Headers @{"User-Agent"="pace-setup"} -UseBasicParsing
+            foreach ($Item in $Items) {
+                $Dest = Join-Path $LocalDir $Item.name
+                if ($Item.type -eq "dir") {
+                    Fetch-GitHubDir $Item.path $Dest
+                } else {
+                    Invoke-WebRequest -Uri $Item.download_url -OutFile $Dest -UseBasicParsing
+                }
+            }
+        }
+        Write-Host "Fetching minimal dkaraush/tinyasr source (no models/)..." -ForegroundColor Cyan
+        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/dkaraush/tinyasr/main/Cargo.toml" -OutFile (Join-Path $TmpSrc "Cargo.toml") -UseBasicParsing
+        Invoke-WebRequest -Uri "https://raw.githubusercontent.com/dkaraush/tinyasr/main/LICENSE" -OutFile (Join-Path $TmpSrc "LICENSE") -UseBasicParsing
+        Fetch-GitHubDir "include" (Join-Path $TmpSrc "include")
+        Fetch-GitHubDir "src" (Join-Path $TmpSrc "src")
+        Write-Host "Compiling tinyasr.dll (release, c-api, cdylib)..." -ForegroundColor Cyan
+        Push-Location $TmpSrc
+        try {
+            cargo rustc --release --features c-api --lib --crate-type cdylib
+            if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit code $LASTEXITCODE" }
+        }
+        finally {
+            Pop-Location
+        }
+        Copy-Item -Force (Join-Path $TmpSrc "target\release\tinyasr.dll") $DllPath
+        Copy-Item -Force (Join-Path $TmpSrc "include\tinyasr.h") (Join-Path $ModelDir "tinyasr.h")
+        Copy-Item -Force (Join-Path $TmpSrc "LICENSE") (Join-Path $ModelDir "LICENSE")
+        Write-Host "Built tinyasr.dll successfully." -ForegroundColor Green
+    }
+    finally {
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TmpSrc
+    }
+}
+else {
+    Write-Host "Native library already present at $DllPath." -ForegroundColor Green
+}
+
 $IconPath = Join-Path $Root "assets\pace.ico"
 if (-not (Test-Path $IconPath)) {
     Write-Host "Generating assets\pace.ico..." -ForegroundColor Cyan
@@ -93,6 +140,6 @@ else {
 
 Write-Host ""
 Write-Host "Pace setup complete!" -ForegroundColor Green
-Write-Host "  Engine:    sherpa-onnx Streaming Zipformer (int8)"
+Write-Host "  Engine:    Telegram TinyASR (INT4)"
 Write-Host "  Run app:   .\scripts\run.ps1"
 Write-Host "  Build exe: .\scripts\build.ps1"
